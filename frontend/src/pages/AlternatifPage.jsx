@@ -68,7 +68,7 @@ export default function AlternatifPage() {
         setAlternatifList(data);
       };
       if (useOverlay) {
-        await withLoading(doFetch, 'Memuat Data Alternatif...', '35 Kabupaten/Kota Jawa Tengah');
+        await withLoading(doFetch, 'Memuat Data Alternatif...', 'Sinkronisasi Data Wilayah dari Supabase');
       } else {
         await doFetch();
       }
@@ -304,7 +304,7 @@ export default function AlternatifPage() {
           SPK TITIK BUTA STUNTING • BASIS DATA ALTERNATIF
         </p>
         <h2 className="text-2xl sm:text-[30px] font-bold text-[#0F172A] mt-1 tracking-tight">
-          Kelola Data Alternatif (35 Kabupaten/Kota)
+          Kelola Data Alternatif ({totalWilayah} Wilayah)
         </h2>
         <p className="text-xs text-[#475569] mt-0.5">
           Basis data agregasi capaian indikator kesehatan spesifik dan sensitif periode 2021–2024

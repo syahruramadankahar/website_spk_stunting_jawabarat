@@ -5,12 +5,12 @@ from pydantic import BaseModel, Field
 # KRITERIA SCHEMAS
 # ---------------------------------------------------------------------------
 class KriteriaBase(BaseModel):
-    kode: str = Field(..., description="Kode kriteria (C1-C6)")
+    kode: str = Field(..., description="Kode kriteria (misal C1-C6 atau C7)")
     nama: str = Field(..., description="Nama indikator kriteria")
     satuan: str = Field(default="%", description="Satuan nilai")
     atribut: str = Field(..., description="Atribut kriteria: 'benefit' atau 'cost'")
     bobot_ahp: Optional[float] = Field(default=0.0, description="Bobot prioritas hasil AHP")
-    urutan: int = Field(..., description="Urutan kriteria")
+    urutan: Optional[int] = Field(default=None, description="Urutan kriteria")
     deskripsi: Optional[str] = Field(default="", description="Penjelasan indikator")
 
 class KriteriaCreate(KriteriaBase):
@@ -37,12 +37,13 @@ class KriteriaResponse(KriteriaBase):
 class AlternatifBase(BaseModel):
     kode: str = Field(..., description="Kode alternatif (misal A01-A35)")
     wilayah: str = Field(..., description="Nama Kabupaten / Kota")
-    c1: float = Field(..., description="Prevalensi Stunting (%) [Benefit]")
-    c2: float = Field(..., description="ASI Eksklusif (%) [Cost]")
-    c3: float = Field(..., description="Imunisasi Dasar Lengkap (%) [Cost]")
-    c4: float = Field(..., description="TTD Ibu Hamil (%) [Cost]")
-    c5: float = Field(..., description="Akses Sanitasi Layak (%) [Cost]")
-    c6: float = Field(..., description="Akses Air Minum Layak (%) [Cost]")
+    c1: float = Field(default=0.0, description="Prevalensi Stunting (%) [Benefit]")
+    c2: float = Field(default=0.0, description="ASI Eksklusif (%) [Cost]")
+    c3: float = Field(default=0.0, description="Imunisasi Dasar Lengkap (%) [Cost]")
+    c4: float = Field(default=0.0, description="TTD Ibu Hamil (%) [Cost]")
+    c5: float = Field(default=0.0, description="Akses Sanitasi Layak (%) [Cost]")
+    c6: float = Field(default=0.0, description="Akses Air Minum Layak (%) [Cost]")
+    extra_nilai: Optional[Dict[str, float]] = Field(default=None, description="Nilai kriteria tambahan (C7+)")
 
 class AlternatifCreate(AlternatifBase):
     pass
@@ -56,6 +57,7 @@ class AlternatifUpdate(BaseModel):
     c4: Optional[float] = None
     c5: Optional[float] = None
     c6: Optional[float] = None
+    extra_nilai: Optional[Dict[str, float]] = None
 
 class AlternatifResponse(AlternatifBase):
     id: Optional[int] = None
@@ -68,7 +70,7 @@ class AlternatifResponse(AlternatifBase):
 # AHP SCHEMAS
 # ---------------------------------------------------------------------------
 class AhpMatrixRequest(BaseModel):
-    matrix: List[List[float]] = Field(..., description="Matriks perbandingan berpasangan 6x6")
+    matrix: List[List[float]] = Field(..., description="Matriks perbandingan berpasangan NxN")
 
 class AhpCalculationResult(BaseModel):
     matrix: List[List[float]]
@@ -91,7 +93,7 @@ class AhpCalculationResult(BaseModel):
 class TopsisCalculateRequest(BaseModel):
     weights: Optional[List[float]] = Field(
         default=None,
-        description="Bobot kriteria opsional (6 elemen). Jika null, memakai bobot AHP default."
+        description="Bobot kriteria opsional (N elemen). Jika null, memakai bobot AHP aktif."
     )
     alternatives: Optional[List[AlternatifBase]] = Field(
         default=None,
@@ -102,12 +104,13 @@ class TopsisRankingItem(BaseModel):
     ranking: int
     wilayah: str
     kode: str
-    c1: float
-    c2: float
-    c3: float
-    c4: float
-    c5: float
-    c6: float
+    c1: float = 0.0
+    c2: float = 0.0
+    c3: float = 0.0
+    c4: float = 0.0
+    c5: float = 0.0
+    c6: float = 0.0
+    nilai_kriteria: Dict[str, float] = Field(default_factory=dict)
     d_pos: float
     d_neg: float
     vi: float
@@ -126,6 +129,7 @@ class TopsisStepDetails(BaseModel):
     a_neg: List[float]
     normalized_matrix_r: List[List[float]]
     weighted_matrix_v: List[List[float]]
+    criteria_info: List[Dict[str, Any]] = Field(default_factory=list)
 
 class TopsisCalculationResult(BaseModel):
     rankings: List[TopsisRankingItem]

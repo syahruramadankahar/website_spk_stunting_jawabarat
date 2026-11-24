@@ -3,8 +3,10 @@ import {
   Plus,
   Search,
   Edit2,
+  Trash2,
   Info,
   CheckCircle2,
+  AlertTriangle,
   X,
   Loader2,
   RotateCcw,
@@ -40,6 +42,8 @@ export default function KriteriaPage() {
 
   // Confirm Modal State
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     fetchData(true);
@@ -58,7 +62,7 @@ export default function KriteriaPage() {
       };
 
       if (useOverlay) {
-        await withLoading(doFetch, 'Memuat Data Kriteria...', '6 Indikator Multisektoral');
+        await withLoading(doFetch, 'Memuat Data Kriteria...', 'Sinkronisasi Kriteria dari Supabase');
       } else {
         await doFetch();
       }
@@ -86,8 +90,13 @@ export default function KriteriaPage() {
       });
     } else {
       setEditingItem(null);
+      // Tentukan kode berikutnya yang belum terpakai
+      const existingNums = kriteriaList
+        .map((k) => parseInt(String(k.kode).replace(/\D/g, ''), 10))
+        .filter((n) => !isNaN(n));
+      const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : kriteriaList.length + 1;
       setFormData({
-        kode: `C${kriteriaList.length + 1}`,
+        kode: `C${nextNum}`,
         nama: '',
         satuan: '%',
         atribut: 'cost',
@@ -110,15 +119,23 @@ export default function KriteriaPage() {
               atribut: formData.atribut,
               deskripsi: formData.deskripsi,
             });
+          } else {
+            await kriteriaApi.create({
+              kode: formData.kode.trim().toUpperCase(),
+              nama: formData.nama.trim(),
+              satuan: formData.satuan.trim() || '%',
+              atribut: formData.atribut,
+              deskripsi: formData.deskripsi.trim(),
+            });
           }
         },
-        'Menyimpan Data Kriteria...',
-        `Kriteria ${editingItem?.kode || ''} (${formData.nama})`
+        editingItem ? 'Menyimpan Perubahan Kriteria...' : 'Menambahkan Kriteria Baru...',
+        `Kriteria ${editingItem?.kode || formData.kode.toUpperCase()} (${formData.nama})`
       );
       addToast({
         type: 'sukses',
-        title: 'Kriteria Diperbarui',
-        message: `Kriteria ${editingItem.kode} (${formData.nama}) berhasil disimpan.`,
+        title: editingItem ? 'Kriteria Diperbarui' : 'Kriteria Ditambahkan',
+        message: `Kriteria ${editingItem?.kode || formData.kode.toUpperCase()} (${formData.nama}) berhasil disimpan ke Supabase.`,
       });
       setModalOpen(false);
       fetchData();
@@ -130,6 +147,33 @@ export default function KriteriaPage() {
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      setDeleting(true);
+      await withLoading(
+        () => kriteriaApi.delete(deleteTarget.kode),
+        'Menghapus Kriteria...',
+        `${deleteTarget.kode} - ${deleteTarget.nama}`
+      );
+      addToast({
+        type: 'sukses',
+        title: 'Kriteria Dihapus',
+        message: `Kriteria ${deleteTarget.kode} (${deleteTarget.nama}) berhasil dihapus dari Supabase.`,
+      });
+      setDeleteTarget(null);
+      fetchData();
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Gagal Menghapus Kriteria',
+        message: err.response?.data?.detail || err.message,
+      });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -172,6 +216,9 @@ export default function KriteriaPage() {
   });
 
   const crValue = ahpInfo ? ahpInfo.cr.toFixed(4) : '0.0096';
+  const totalBobotPct = (
+    kriteriaList.reduce((acc, k) => acc + (parseFloat(k.bobot_ahp) || 0), 0) * 100
+  ).toFixed(1);
 
   return (
     <div className="flex flex-col gap-6">
@@ -182,7 +229,7 @@ export default function KriteriaPage() {
             SPK TITIK BUTA STUNTING • PARAMETER & KONFIGURASI
           </p>
           <h2 className="text-2xl font-bold text-[#0F172A] mt-1">
-            Kelola Data Kriteria Penilaian (C1 – C6)
+            Kelola Data Kriteria Penilaian ({kriteriaList.length} Kriteria)
           </h2>
           <p className="text-xs text-[#475569] mt-0.5">
             Konfigurasi indikator multisektoral, tipe atribut matriks TOPSIS, dan integrasi bobot hasil perbandingan AHP
@@ -236,7 +283,7 @@ export default function KriteriaPage() {
                 Daftar Kriteria Aktif ({kriteriaList.length} Kriteria)
               </h3>
               <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#047857]">
-                Total Bobot: 100%
+                Total Bobot: {totalBobotPct}%
               </span>
             </div>
 
@@ -365,13 +412,23 @@ export default function KriteriaPage() {
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-center">
-                          <button
-                            onClick={() => handleOpenModal(item)}
-                            title="Edit Kriteria"
-                            className="p-1.5 rounded-lg border border-[#CBD5E1] text-[#1E40AF] hover:bg-[#EFF6FF] transition-all"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              onClick={() => handleOpenModal(item)}
+                              title="Edit Kriteria"
+                              className="p-1.5 rounded-lg border border-[#CBD5E1] text-[#1E40AF] hover:bg-[#EFF6FF] transition-all cursor-pointer"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => setDeleteTarget(item)}
+                              title="Hapus Kriteria"
+                              disabled={kriteriaList.length <= 1}
+                              className="p-1.5 rounded-lg border border-[#CBD5E1] text-[#DC2626] hover:bg-[#FFF1F2] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -387,10 +444,17 @@ export default function KriteriaPage() {
               Menampilkan <span className="font-bold text-[#0F172A]">{filteredKriteria.length}</span> dari{' '}
               <span className="font-bold text-[#0F172A]">{kriteriaList.length}</span> Kriteria
             </p>
-            <div className="flex items-center gap-1.5 text-[#047857] font-semibold bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1 rounded-full">
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#059669]" />
-              <span>Status Pembobotan AHP: Konsisten (CR = {crValue} &lt; 0.10)</span>
-            </div>
+            {ahpInfo?.is_consistent !== false ? (
+              <div className="flex items-center gap-1.5 text-[#047857] font-semibold bg-[#ECFDF5] border border-[#A7F3D0] px-3 py-1 rounded-full">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#059669]" />
+                <span>Status Pembobotan AHP: Konsisten (CR = {crValue} ≤ 0.10)</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 text-[#BE123C] font-semibold bg-[#FFF1F2] border border-[#FFE4E6] px-3 py-1 rounded-full">
+                <AlertTriangle className="w-3.5 h-3.5 text-[#DC2626]" />
+                <span>Status Pembobotan AHP: Tidak Konsisten (CR = {crValue} &gt; 0.10)</span>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -416,9 +480,14 @@ export default function KriteriaPage() {
                 <label className="block text-xs font-bold text-[#475569] mb-1">Kode Kriteria</label>
                 <input
                   type="text"
+                  required
                   value={formData.kode}
                   disabled={!!editingItem}
-                  className="w-full px-3 py-2 text-xs font-mono border border-[#CBD5E1] rounded-xl bg-slate-50 text-[#0F172A]"
+                  onChange={(e) => setFormData({ ...formData, kode: e.target.value.toUpperCase() })}
+                  placeholder="Misal: C7"
+                  className={`w-full px-3 py-2 text-xs font-mono border border-[#CBD5E1] rounded-xl text-[#0F172A] ${
+                    editingItem ? 'bg-slate-50' : 'bg-white focus:outline-none focus:border-[#1E40AF]'
+                  }`}
                 />
               </div>
 
@@ -490,6 +559,18 @@ export default function KriteriaPage() {
         loading={resetting}
         onConfirm={handleConfirmReset}
         onCancel={() => setConfirmResetOpen(false)}
+      />
+
+      {/* Confirm Delete Modal */}
+      <ConfirmModal
+        isOpen={!!deleteTarget}
+        title="Hapus Kriteria Penilaian"
+        message={`Apakah Anda yakin ingin menghapus kriteria ${deleteTarget?.kode} (${deleteTarget?.nama})? Matriks AHP dan hasil pemeringkatan TOPSIS akan dihitung ulang secara otomatis.`}
+        confirmText="Hapus Kriteria"
+        confirmType="danger"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );

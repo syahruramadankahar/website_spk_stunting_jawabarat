@@ -114,10 +114,10 @@ export default function HasilPemeringkatanPage() {
 
   const rankings = topsisData?.rankings || [];
   const summary = topsisData?.summary || {
-    total_wilayah: 35,
-    total_kritis: 3,
-    total_sedang: 27,
-    total_terkendali: 5,
+    total_wilayah: rankings.length,
+    total_kritis: 0,
+    total_sedang: 0,
+    total_terkendali: 0,
   };
 
   // Filter Data
@@ -161,7 +161,7 @@ export default function HasilPemeringkatanPage() {
             Hasil Pemeringkatan & Klasifikasi Titik Buta
           </h2>
           <p className="text-xs text-[#475569] mt-1 max-w-2xl leading-relaxed">
-            Daftar prioritas intervensi penanganan stunting di 35 Kabupaten/Kota Provinsi Jawa Tengah berdasarkan kedekatan terhadap kondisi paling darurat (Solusi Ideal Positif A+)
+            Daftar prioritas intervensi penanganan stunting di {rankings.length} wilayah Provinsi Jawa Tengah berdasarkan kedekatan terhadap kondisi paling darurat (Solusi Ideal Positif A+)
           </p>
         </div>
 
@@ -286,7 +286,7 @@ export default function HasilPemeringkatanPage() {
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-bold text-[#0F172A]">
-                Daftar Peringkat Prioritas Intervensi (35 Kabupaten/Kota)
+                Daftar Peringkat Prioritas Intervensi ({rankings.length} Wilayah)
               </h3>
               <span className="text-[11px] bg-[#EFF6FF] text-[#1E40AF] px-2 py-0.5 rounded font-medium border border-[#DBEAFE]">
                 Klik baris untuk rincian
@@ -531,7 +531,8 @@ export default function HasilPemeringkatanPage() {
         isOpen={isDetailModalOpen}
         onClose={() => setIsDetailModalOpen(false)}
         wilayahData={selectedWilayah}
-        allAlternatif={rankings}
+        allWilayahList={rankings}
+        criteriaInfo={topsisData?.steps?.criteria_info}
       />
     </div>
   );

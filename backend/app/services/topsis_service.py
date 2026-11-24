@@ -70,31 +70,66 @@ def tentukan_kategori(vi: float) -> str:
         return "Terkendali (Tidak Layak Intervensi Utama)"
 
 
+DEFAULT_KRITERIA_META: List[Dict[str, Any]] = [
+    {"kode": "C1", "nama": "Prevalensi Stunting", "satuan": "%", "atribut": "benefit", "bobot_ahp": 0.35506445349030075},
+    {"kode": "C2", "nama": "ASI Eksklusif", "satuan": "%", "atribut": "cost", "bobot_ahp": 0.21974355572118523},
+    {"kode": "C3", "nama": "Imunisasi Dasar Lengkap", "satuan": "%", "atribut": "cost", "bobot_ahp": 0.12186489074146506},
+    {"kode": "C4", "nama": "TTD Ibu Hamil", "satuan": "%", "atribut": "cost", "bobot_ahp": 0.10797600185257618},
+    {"kode": "C5", "nama": "Akses Sanitasi Layak", "satuan": "%", "atribut": "cost", "bobot_ahp": 0.10797600185257618},
+    {"kode": "C6", "nama": "Akses Air Minum Layak", "satuan": "%", "atribut": "cost", "bobot_ahp": 0.08737509634189655},
+]
+
+
+def _extract_criteria_value(row: Dict[str, Any], kode: str) -> float:
+    """Mengambil nilai indikator kriteria (mendukung c1-c6 maupun extra_nilai untuk C7+)."""
+    k_lower = kode.lower()
+    if k_lower in row and row[k_lower] is not None:
+        return float(row[k_lower])
+    extra = row.get("extra_nilai")
+    if isinstance(extra, dict):
+        if k_lower in extra and extra[k_lower] is not None:
+            return float(extra[k_lower])
+        if kode.upper() in extra and extra[kode.upper()] is not None:
+            return float(extra[kode.upper()])
+    return 0.0
+
+
 def hitung_topsis(
     alternatives: Optional[List[Dict[str, Any]]] = None,
-    weights: Optional[List[float]] = None
+    weights: Optional[List[float]] = None,
+    criteria: Optional[List[Dict[str, Any]]] = None
 ) -> TopsisCalculationResult:
     """
-    Menghitung TOPSIS dengan logika yang 100% identik dengan Jupyter Notebook & Excel riset.
-    Langkah:
+    Menghitung TOPSIS secara adaptif (N kriteria) menggunakan Python murni.
+    Logika:
       1. Matriks Keputusan X: nilai persen diubah ke desimal (dibagi 100).
       2. Matriks Ternormalisasi R: X dibagi akar jumlah kuadrat per kolom (divisors).
       3. Matriks Ternormalisasi Terbobot V: R dikalikan bobot AHP.
-      4. Solusi Ideal:
-         - C1 (Stunting) = BENEFIT: A+ = max(V[:,0]), A- = min(V[:,0])
-         - C2-C6 (Intervensi) = COST: A+ = min(V[:,j]), A- = max(V[:,j])
+      4. Solusi Ideal dinamis berdasarkan atribut tiap kriteria ('benefit' vs 'cost').
       5. Jarak Euclidean D+ dan D-.
       6. Nilai Preferensi Vi = D- / (D+ + D-).
       7. Penentuan Kategori & Perangkingan (Vi terbesar = Ranking 1).
     """
-    # 1. Gunakan bobot AHP default jika tidak disediakan
-    if weights is None or len(weights) != 6:
-        ahp_res = hitung_ahp()
-        weights_arr = [float(w) for w in ahp_res.weights]
-    else:
-        weights_arr = [float(w) for w in weights]
+    # 1. Tentukan daftar kriteria aktif
+    active_criteria = criteria if criteria and len(criteria) > 0 else DEFAULT_KRITERIA_META
+    n = len(active_criteria)
 
-    # 2. Gunakan dataset alternatif default jika tidak disediakan
+    # 2. Gunakan bobot sesuai kriteria / AHP
+    if weights is not None and len(weights) == n:
+        weights_arr = [float(w) for w in weights]
+    else:
+        db_weights = [float(c.get("bobot_ahp") or 0.0) for c in active_criteria]
+        total_w = sum(db_weights)
+        if total_w > 0:
+            # Gunakan bobot dari database (dinormalisasi jika belum tepat 1.0)
+            weights_arr = [w / total_w if abs(total_w - 1.0) > 1e-3 else w for w in db_weights]
+        elif n == 6:
+            ahp_res = hitung_ahp()
+            weights_arr = [float(w) for w in ahp_res.weights]
+        else:
+            weights_arr = [1.0 / n for _ in range(n)]
+
+    # 3. Gunakan dataset alternatif default jika tidak disediakan
     if not alternatives:
         data_list = [dict(d) for d in DEFAULT_ALTERNATIF_DATA]
     else:
@@ -107,16 +142,9 @@ def hitung_topsis(
     if m == 0:
         raise ValueError("Data alternatif tidak boleh kosong.")
 
-    # Matriks angka (C1 - C6)
+    # Matriks angka (m x n)
     matrix_raw = [
-        [
-            float(row.get("c1", 0.0) or 0.0),
-            float(row.get("c2", 0.0) or 0.0),
-            float(row.get("c3", 0.0) or 0.0),
-            float(row.get("c4", 0.0) or 0.0),
-            float(row.get("c5", 0.0) or 0.0),
-            float(row.get("c6", 0.0) or 0.0),
-        ]
+        [_extract_criteria_value(row, c["kode"]) for c in active_criteria]
         for row in data_list
     ]
 
@@ -125,30 +153,32 @@ def hitung_topsis(
 
     # Pembagi normalisasi (akar jumlah kuadrat per kolom)
     divisors = []
-    for j in range(6):
+    for j in range(n):
         col_sq_sum = sum(X[i][j] ** 2 for i in range(m))
         d = math.sqrt(col_sq_sum)
         divisors.append(d if d != 0 else 1.0)
 
     # Matriks Ternormalisasi R (X dibagi divisors)
-    R = [[X[i][j] / divisors[j] for j in range(6)] for i in range(m)]
+    R = [[X[i][j] / divisors[j] for j in range(n)] for i in range(m)]
 
     # Matriks Ternormalisasi Terbobot V (R dikalikan bobot AHP)
-    V = [[R[i][j] * weights_arr[j] for j in range(6)] for i in range(m)]
+    V = [[R[i][j] * weights_arr[j] for j in range(n)] for i in range(m)]
 
-    # Penentuan Solusi Ideal Positif (A+) dan Negatif (A-)
-    n = 6
+    # Penentuan Solusi Ideal Positif (A+) dan Negatif (A-) sesuai atribut masing-masing kriteria
     A_pos = [0.0] * n
     A_neg = [0.0] * n
 
-    # C1 (Stunting) = BENEFIT: Titik buta/kondisi darurat stunting tertinggi (Max)
-    A_pos[0] = max(V[i][0] for i in range(m))
-    A_neg[0] = min(V[i][0] for i in range(m))
-
-    # C2 - C6 (Intervensi) = COST: Titik buta/darurat intervensi terendah (Min)
-    for j in range(1, n):
-        A_pos[j] = min(V[i][j] for i in range(m))
-        A_neg[j] = max(V[i][j] for i in range(m))
+    for j in range(n):
+        atribut = str(active_criteria[j].get("atribut", "cost")).lower()
+        col_vals = [V[i][j] for i in range(m)]
+        if atribut == "benefit":
+            # Benefit: Titik buta/urgensi tertinggi (Max) = A+, terendah (Min) = A-
+            A_pos[j] = max(col_vals)
+            A_neg[j] = min(col_vals)
+        else:
+            # Cost: Titik buta/defisit layanan terendah (Min) = A+, tertinggi (Max) = A-
+            A_pos[j] = min(col_vals)
+            A_neg[j] = max(col_vals)
 
     # Jarak Euclidean D+ dan D-
     D_pos = [
@@ -171,15 +201,20 @@ def hitung_topsis(
     for i in range(m):
         vi_val = float(V_score[i])
         kategori_val = tentukan_kategori(vi_val)
+        nilai_map = {
+            active_criteria[j]["kode"]: float(matrix_raw[i][j])
+            for j in range(n)
+        }
         items.append({
             "kode": str(data_list[i].get("kode", f"A{i+1:02d}")),
             "wilayah": str(data_list[i].get("wilayah", f"Wilayah {i+1}")),
-            "c1": float(matrix_raw[i][0]),
-            "c2": float(matrix_raw[i][1]),
-            "c3": float(matrix_raw[i][2]),
-            "c4": float(matrix_raw[i][3]),
-            "c5": float(matrix_raw[i][4]),
-            "c6": float(matrix_raw[i][5]),
+            "c1": float(data_list[i].get("c1", 0.0) or 0.0),
+            "c2": float(data_list[i].get("c2", 0.0) or 0.0),
+            "c3": float(data_list[i].get("c3", 0.0) or 0.0),
+            "c4": float(data_list[i].get("c4", 0.0) or 0.0),
+            "c5": float(data_list[i].get("c5", 0.0) or 0.0),
+            "c6": float(data_list[i].get("c6", 0.0) or 0.0),
+            "nilai_kriteria": nilai_map,
             "d_pos": float(D_pos[i]),
             "d_neg": float(D_neg[i]),
             "vi": vi_val,
@@ -206,13 +241,25 @@ def hitung_topsis(
         total_terkendali=tot_terkendali
     )
 
+    criteria_info = [
+        {
+            "kode": c.get("kode"),
+            "nama": c.get("nama"),
+            "satuan": c.get("satuan", "%"),
+            "atribut": str(c.get("atribut", "cost")).lower(),
+            "bobot": float(weights_arr[idx])
+        }
+        for idx, c in enumerate(active_criteria)
+    ]
+
     steps = TopsisStepDetails(
         divisors=[float(x) for x in divisors],
         weights=[float(w) for w in weights_arr],
         a_pos=[float(x) for x in A_pos],
         a_neg=[float(x) for x in A_neg],
         normalized_matrix_r=[[float(c) for c in row] for row in R],
-        weighted_matrix_v=[[float(c) for c in row] for row in V]
+        weighted_matrix_v=[[float(c) for c in row] for row in V],
+        criteria_info=criteria_info
     )
 
     return TopsisCalculationResult(

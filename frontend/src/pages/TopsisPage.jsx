@@ -15,13 +15,13 @@ import { useLoading } from '../components/ui/LoadingOverlay';
 import Tooltip from '../components/ui/Tooltip';
 import { SkeletonCard, SkeletonTable } from '../components/ui/Skeleton';
 
-const KRITERIA_INFO = [
-  { kode: 'C1', nama: 'Stunting', tipe: 'Benefit' },
-  { kode: 'C2', nama: 'ASI Eks', tipe: 'Cost' },
-  { kode: 'C3', nama: 'Imunisasi', tipe: 'Cost' },
-  { kode: 'C4', nama: 'TTD Bumil', tipe: 'Cost' },
-  { kode: 'C5', nama: 'Sanitasi', tipe: 'Cost' },
-  { kode: 'C6', nama: 'Air Minum', tipe: 'Cost' },
+const DEFAULT_KRITERIA_INFO = [
+  { kode: 'C1', nama: 'Prevalensi Stunting', atribut: 'benefit' },
+  { kode: 'C2', nama: 'ASI Eksklusif', atribut: 'cost' },
+  { kode: 'C3', nama: 'Imunisasi Dasar Lengkap', atribut: 'cost' },
+  { kode: 'C4', nama: 'TTD Ibu Hamil', atribut: 'cost' },
+  { kode: 'C5', nama: 'Akses Sanitasi Layak', atribut: 'cost' },
+  { kode: 'C6', nama: 'Akses Air Minum Layak', atribut: 'cost' },
 ];
 
 export default function TopsisPage({ setActiveMenu }) {
@@ -57,12 +57,12 @@ export default function TopsisPage({ setActiveMenu }) {
           return await spkApi.calculateTopsis();
         },
         'Menghitung Matriks Normalisasi & Jarak Euclidean...',
-        'Algoritma TOPSIS 35 Kabupaten/Kota',
+        'Sinkronisasi Data Real Supabase',
         450
       );
       setTopsisResult(res);
       showToast(
-        'Perhitungan TOPSIS 35 wilayah & jarak Euclidean berhasil diperbarui',
+        `Perhitungan TOPSIS ${res?.rankings?.length || 0} wilayah & jarak Euclidean berhasil disimpan ke Supabase`,
         'success'
       );
     } catch (err) {
@@ -74,6 +74,10 @@ export default function TopsisPage({ setActiveMenu }) {
 
   const steps = topsisResult?.steps;
   const rankings = topsisResult?.rankings || [];
+  const criteriaInfo =
+    steps?.criteria_info && steps.criteria_info.length > 0
+      ? steps.criteria_info
+      : DEFAULT_KRITERIA_INFO;
 
   const tabList = [
     { id: 1, label: '1. Matriks Keputusan (X)' },
@@ -130,11 +134,13 @@ export default function TopsisPage({ setActiveMenu }) {
 
           <div className="flex flex-wrap items-center gap-2">
             {steps.weights.map((w, idx) => {
-              const isBenefit = idx === 0;
+              const info = criteriaInfo[idx] || { kode: `C${idx + 1}`, nama: `Kriteria ${idx + 1}`, atribut: 'cost' };
+              const tipeLabel = String(info.atribut || 'cost').toLowerCase() === 'benefit' ? 'Benefit' : 'Cost';
+              const isBenefit = tipeLabel === 'Benefit';
               return (
                 <Tooltip
                   key={idx}
-                  content={`Bobot ${KRITERIA_INFO[idx].nama} hasil AHP: ${(w * 100).toFixed(2)}% (${KRITERIA_INFO[idx].tipe})`}
+                  content={`Bobot ${info.nama} hasil AHP: ${(w * 100).toFixed(2)}% (${tipeLabel})`}
                 >
                   <div
                     className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-mono font-semibold border cursor-help ${
@@ -143,10 +149,10 @@ export default function TopsisPage({ setActiveMenu }) {
                         : 'bg-[#EFF6FF] border-[#DBEAFE] text-[#1E40AF]'
                     }`}
                   >
-                    <span className="font-bold">{KRITERIA_INFO[idx].kode}:</span>
+                    <span className="font-bold">{info.kode}:</span>
                     <span className="tabular-nums">{(w * 100).toFixed(2)}%</span>
                     <span className="text-[10px] uppercase font-sans">
-                      ({KRITERIA_INFO[idx].tipe})
+                      ({tipeLabel})
                     </span>
                   </div>
                 </Tooltip>
@@ -186,10 +192,10 @@ export default function TopsisPage({ setActiveMenu }) {
               <div className="pb-3 border-b border-[#F1F5F9] mb-4 flex justify-between items-center">
                 <div>
                   <h3 className="text-sm font-bold text-[#0F172A]">
-                    Langkah 1: Matriks Keputusan Asal (X) - 35 Kabupaten/Kota
+                    Langkah 1: Matriks Keputusan Asal (X) - {rankings.length} Wilayah
                   </h3>
                   <p className="text-xs text-[#64748B] mt-0.5">
-                    Nilai persentase capaian riil hasil agregasi rata-rata 2021–2024
+                    Nilai persentase capaian riil dari database Supabase
                   </p>
                 </div>
                 <Tooltip content="Matriks nilai capaian indikator riil sebelum dilakukan normalisasi vektor Euclidean.">
@@ -206,25 +212,26 @@ export default function TopsisPage({ setActiveMenu }) {
                     <tr className="bg-slate-50 border-b border-[#CBD5E1] text-[11px] font-bold text-[#64748B] uppercase tracking-wider">
                       <th className="py-2.5 px-3 w-14 text-center">NO</th>
                       <th className="py-2.5 px-3 sticky left-0 bg-slate-50 z-20 shadow-[2px_0_4px_rgba(0,0,0,0.04)]">KABUPATEN / KOTA</th>
-                      <th className="py-2.5 px-3 text-right">C1 (BENEFIT)</th>
-                      <th className="py-2.5 px-3 text-right">C2 (COST)</th>
-                      <th className="py-2.5 px-3 text-right">C3 (COST)</th>
-                      <th className="py-2.5 px-3 text-right">C4 (COST)</th>
-                      <th className="py-2.5 px-3 text-right">C5 (COST)</th>
-                      <th className="py-2.5 px-3 text-right">C6 (COST)</th>
+                      {criteriaInfo.map((c) => (
+                        <th key={c.kode} className="py-2.5 px-3 text-right">
+                          {c.kode} ({String(c.atribut || 'cost').toUpperCase()})
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
                     {rankings.map((r, i) => (
-                      <tr key={r.kode} className="hover:bg-slate-50/70 transition-colors group">
+                      <tr key={r.kode || r.wilayah} className="hover:bg-slate-50/70 transition-colors group">
                         <td className="py-2.5 px-3 text-center font-mono text-[#64748B]">{i + 1}</td>
                         <td className="py-2.5 px-3 font-semibold text-[#0F172A] sticky left-0 bg-white group-hover:bg-slate-50 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.04)]">{r.wilayah}</td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.c1.toFixed(2)}%</td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.c2.toFixed(2)}%</td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.c3.toFixed(2)}%</td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.c4.toFixed(2)}%</td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.c5.toFixed(2)}%</td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">{r.c6.toFixed(2)}%</td>
+                        {criteriaInfo.map((c) => {
+                          const val = r.nilai_kriteria?.[c.kode] ?? r[c.kode.toLowerCase()] ?? 0;
+                          return (
+                            <td key={c.kode} className="py-2.5 px-3 text-right font-mono tabular-nums">
+                              {Number(val).toFixed(2)}%
+                            </td>
+                          );
+                        })}
                       </tr>
                     ))}
                   </tbody>
@@ -250,16 +257,19 @@ export default function TopsisPage({ setActiveMenu }) {
               {/* Nilai Pembagi (Divisors) */}
               <div className="mb-4 p-3 bg-slate-50 border border-[#CBD5E1] rounded-xl flex flex-wrap items-center gap-3 text-xs">
                 <span className="font-bold text-[#0F172A]">Nilai Pembagi Kolom (Divisors):</span>
-                {steps.divisors.map((d, idx) => (
-                  <Tooltip
-                    key={idx}
-                    content={`Akar jumlah kuadrat kolom ${KRITERIA_INFO[idx].kode}: √(Σ X_${KRITERIA_INFO[idx].kode}²)`}
-                  >
-                    <span className="font-mono bg-white px-2 py-0.5 rounded border border-[#CBD5E1] text-[#334155] cursor-help">
-                      {KRITERIA_INFO[idx].kode}: {d.toFixed(4)}
-                    </span>
-                  </Tooltip>
-                ))}
+                {steps.divisors.map((d, idx) => {
+                  const info = criteriaInfo[idx] || { kode: `C${idx + 1}` };
+                  return (
+                    <Tooltip
+                      key={idx}
+                      content={`Akar jumlah kuadrat kolom ${info.kode}: √(Σ X_${info.kode}²)`}
+                    >
+                      <span className="font-mono bg-white px-2 py-0.5 rounded border border-[#CBD5E1] text-[#334155] cursor-help">
+                        {info.kode}: {d.toFixed(4)}
+                      </span>
+                    </Tooltip>
+                  );
+                })}
               </div>
 
               <div className="overflow-x-auto w-full">
@@ -268,12 +278,11 @@ export default function TopsisPage({ setActiveMenu }) {
                     <tr className="bg-slate-50 border-b border-[#CBD5E1] text-[11px] font-bold text-[#64748B] uppercase tracking-wider">
                       <th className="py-2.5 px-3 w-14 text-center">NO</th>
                       <th className="py-2.5 px-3 sticky left-0 bg-slate-50 z-20 shadow-[2px_0_4px_rgba(0,0,0,0.04)]">KABUPATEN / KOTA</th>
-                      <th className="py-2.5 px-3 text-right font-mono">R_1 (STUNTING)</th>
-                      <th className="py-2.5 px-3 text-right font-mono">R_2 (ASI)</th>
-                      <th className="py-2.5 px-3 text-right font-mono">R_3 (IMUNISASI)</th>
-                      <th className="py-2.5 px-3 text-right font-mono">R_4 (TTD)</th>
-                      <th className="py-2.5 px-3 text-right font-mono">R_5 (SANITASI)</th>
-                      <th className="py-2.5 px-3 text-right font-mono">R_6 (AIR)</th>
+                      {criteriaInfo.map((c, idx) => (
+                        <th key={c.kode} className="py-2.5 px-3 text-right font-mono">
+                          R_{idx + 1} ({c.kode})
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
@@ -283,12 +292,11 @@ export default function TopsisPage({ setActiveMenu }) {
                         <td className="py-2 px-3 font-sans font-semibold text-[#0F172A] sticky left-0 bg-white group-hover:bg-slate-50 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.04)]">
                           {rankings[i]?.wilayah}
                         </td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[0].toFixed(4)}</td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[1].toFixed(4)}</td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[2].toFixed(4)}</td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[3].toFixed(4)}</td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[4].toFixed(4)}</td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[5].toFixed(4)}</td>
+                        {row.map((cell, cIdx) => (
+                          <td key={cIdx} className="py-2 px-3 text-right tabular-nums">
+                            {cell.toFixed(4)}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>
@@ -315,12 +323,11 @@ export default function TopsisPage({ setActiveMenu }) {
                     <tr className="bg-slate-50 border-b border-[#CBD5E1] text-[11px] font-bold text-[#64748B] uppercase tracking-wider">
                       <th className="py-2.5 px-3 w-14 text-center">NO</th>
                       <th className="py-2.5 px-3 sticky left-0 bg-slate-50 z-20 shadow-[2px_0_4px_rgba(0,0,0,0.04)]">KABUPATEN / KOTA</th>
-                      <th className="py-2.5 px-3 text-right font-mono">V_1 (35.51%)</th>
-                      <th className="py-2.5 px-3 text-right font-mono">V_2 (21.97%)</th>
-                      <th className="py-2.5 px-3 text-right font-mono">V_3 (12.19%)</th>
-                      <th className="py-2.5 px-3 text-right font-mono">V_4 (10.80%)</th>
-                      <th className="py-2.5 px-3 text-right font-mono">V_5 (10.80%)</th>
-                      <th className="py-2.5 px-3 text-right font-mono">V_6 (8.74%)</th>
+                      {criteriaInfo.map((c, idx) => (
+                        <th key={c.kode} className="py-2.5 px-3 text-right font-mono">
+                          V_{idx + 1} ({((steps.weights[idx] || 0) * 100).toFixed(2)}%)
+                        </th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
@@ -330,14 +337,16 @@ export default function TopsisPage({ setActiveMenu }) {
                         <td className="py-2 px-3 font-sans font-semibold text-[#0F172A] sticky left-0 bg-white group-hover:bg-slate-50 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.04)]">
                           {rankings[i]?.wilayah}
                         </td>
-                        <td className="py-2 px-3 text-right tabular-nums font-bold text-[#1E40AF]">
-                          {row[0].toFixed(4)}
-                        </td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[1].toFixed(4)}</td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[2].toFixed(4)}</td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[3].toFixed(4)}</td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[4].toFixed(4)}</td>
-                        <td className="py-2 px-3 text-right tabular-nums">{row[5].toFixed(4)}</td>
+                        {row.map((cell, cIdx) => (
+                          <td
+                            key={cIdx}
+                            className={`py-2 px-3 text-right tabular-nums ${
+                              cIdx === 0 ? 'font-bold text-[#1E40AF]' : ''
+                            }`}
+                          >
+                            {cell.toFixed(4)}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>
@@ -354,7 +363,7 @@ export default function TopsisPage({ setActiveMenu }) {
                   Langkah 4: Penentuan Solusi Ideal Positif (A+) & Solusi Ideal Negatif (A-)
                 </h3>
                 <p className="text-xs text-[#64748B] mt-0.5">
-                  Pada SPK Pemetaan Titik Buta, <b>A+ merepresentasikan kondisi paling darurat</b> (Stunting Tertinggi & Layanan Terendah)
+                  Pada SPK Pemetaan Titik Buta, <b>A+ merepresentasikan kondisi paling darurat</b> (Benefit = Max & Cost = Min)
                 </p>
               </div>
 
@@ -368,17 +377,20 @@ export default function TopsisPage({ setActiveMenu }) {
                     </h4>
                   </div>
                   <p className="text-xs text-[#7F1D1D] mb-3">
-                    Target identifikasi titik buta: C1 (Max) & C2–C6 (Min)
+                    Target identifikasi titik buta: Benefit (Max) & Cost (Min)
                   </p>
                   <div className="space-y-1.5 font-mono text-xs text-[#991B1B]">
-                    {steps.a_pos.map((val, idx) => (
-                      <div key={idx} className="flex justify-between items-center py-1 border-b border-[#FEE2E2]">
-                        <span className="font-sans font-semibold">
-                          {KRITERIA_INFO[idx].kode} ({KRITERIA_INFO[idx].nama}):
-                        </span>
-                        <span className="font-bold">{val.toFixed(4)}</span>
-                      </div>
-                    ))}
+                    {steps.a_pos.map((val, idx) => {
+                      const info = criteriaInfo[idx] || { kode: `C${idx + 1}`, nama: `Kriteria ${idx + 1}` };
+                      return (
+                        <div key={idx} className="flex justify-between items-center py-1 border-b border-[#FEE2E2]">
+                          <span className="font-sans font-semibold">
+                            {info.kode} ({info.nama}):
+                          </span>
+                          <span className="font-bold">{val.toFixed(4)}</span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -391,17 +403,20 @@ export default function TopsisPage({ setActiveMenu }) {
                     </h4>
                   </div>
                   <p className="text-xs text-[#065F46] mb-3">
-                    Batas daerah aman: C1 (Min) & C2–C6 (Max)
+                    Batas daerah aman: Benefit (Min) & Cost (Max)
                   </p>
                   <div className="space-y-1.5 font-mono text-xs text-[#065F46]">
-                    {steps.a_neg.map((val, idx) => (
-                      <div key={idx} className="flex justify-between items-center py-1 border-b border-[#D1FAE5]">
-                        <span className="font-sans font-semibold">
-                          {KRITERIA_INFO[idx].kode} ({KRITERIA_INFO[idx].nama}):
-                        </span>
-                        <span className="font-bold">{val.toFixed(4)}</span>
-                      </div>
-                    ))}
+                    {steps.a_neg.map((val, idx) => {
+                      const info = criteriaInfo[idx] || { kode: `C${idx + 1}`, nama: `Kriteria ${idx + 1}` };
+                      return (
+                        <div key={idx} className="flex justify-between items-center py-1 border-b border-[#D1FAE5]">
+                          <span className="font-sans font-semibold">
+                            {info.kode} ({info.nama}):
+                          </span>
+                          <span className="font-bold">{val.toFixed(4)}</span>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               </div>

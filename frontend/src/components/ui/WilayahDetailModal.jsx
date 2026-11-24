@@ -2,28 +2,43 @@ import React from 'react';
 import { X, Building2, MapPin, TrendingUp, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import StatusBadge from './StatusBadge';
 
-const KRITERIA_META = [
-  { kode: 'c1', nama: 'C1: Prevalensi Stunting', tipe: 'Benefit', unit: '%', desc: 'Beban Stunting Balita' },
-  { kode: 'c2', nama: 'C2: ASI Eksklusif', tipe: 'Cost', unit: '%', desc: 'Cakupan ASI 0–5 Bulan' },
-  { kode: 'c3', nama: 'C3: Imunisasi Dasar Lengkap', tipe: 'Cost', unit: '%', desc: 'Imunisasi Lengkap Baduta' },
-  { kode: 'c4', nama: 'C4: TTD Ibu Hamil', tipe: 'Cost', unit: '%', desc: 'Konsumsi Min. 90 Tablet' },
-  { kode: 'c5', nama: 'C5: Akses Sanitasi Layak', tipe: 'Cost', unit: '%', desc: 'Jamban Sehat & Sanitasi' },
-  { kode: 'c6', nama: 'C6: Akses Air Minum Layak', tipe: 'Cost', unit: '%', desc: 'Sumber Air Terlindung' },
+const DEFAULT_KRITERIA_META = [
+  { kode: 'C1', nama: 'Prevalensi Stunting', atribut: 'benefit' },
+  { kode: 'C2', nama: 'ASI Eksklusif', atribut: 'cost' },
+  { kode: 'C3', nama: 'Imunisasi Dasar Lengkap', atribut: 'cost' },
+  { kode: 'C4', nama: 'TTD Ibu Hamil', atribut: 'cost' },
+  { kode: 'C5', nama: 'Akses Sanitasi Layak', atribut: 'cost' },
+  { kode: 'C6', nama: 'Akses Air Minum Layak', atribut: 'cost' },
 ];
 
-export default function WilayahDetailModal({ isOpen, onClose, wilayahData, allWilayahList = [] }) {
+export default function WilayahDetailModal({
+  isOpen,
+  onClose,
+  wilayahData,
+  allWilayahList = [],
+  criteriaInfo = null,
+}) {
   if (!isOpen || !wilayahData) return null;
 
-  // Hitung rerata Jateng untuk C1–C6
-  const total = allWilayahList.length || 35;
-  const avgStats = {
-    c1: allWilayahList.reduce((acc, cur) => acc + (cur.c1 || 0), 0) / (total || 1),
-    c2: allWilayahList.reduce((acc, cur) => acc + (cur.c2 || 0), 0) / (total || 1),
-    c3: allWilayahList.reduce((acc, cur) => acc + (cur.c3 || 0), 0) / (total || 1),
-    c4: allWilayahList.reduce((acc, cur) => acc + (cur.c4 || 0), 0) / (total || 1),
-    c5: allWilayahList.reduce((acc, cur) => acc + (cur.c5 || 0), 0) / (total || 1),
-    c6: allWilayahList.reduce((acc, cur) => acc + (cur.c6 || 0), 0) / (total || 1),
+  const activeCriteria =
+    criteriaInfo && criteriaInfo.length > 0 ? criteriaInfo : DEFAULT_KRITERIA_META;
+
+  const getVal = (item, kode) => {
+    const kUpper = kode.toUpperCase();
+    const kLower = kode.toLowerCase();
+    if (item?.nilai_kriteria && item.nilai_kriteria[kUpper] !== undefined) {
+      return Number(item.nilai_kriteria[kUpper]) || 0;
+    }
+    return Number(item?.[kLower]) || 0;
   };
+
+  // Hitung rerata Jateng untuk seluruh kriteria aktif
+  const total = allWilayahList.length || 1;
+  const avgStats = {};
+  for (const c of activeCriteria) {
+    avgStats[c.kode] =
+      allWilayahList.reduce((acc, cur) => acc + getVal(cur, c.kode), 0) / total;
+  }
 
   const isKritis = wilayahData.vi >= 0.667;
   const isSedang = wilayahData.vi >= 0.333 && wilayahData.vi < 0.667;
@@ -99,10 +114,10 @@ export default function WilayahDetailModal({ isOpen, onClose, wilayahData, allWi
           </div>
 
           <div className="space-y-3.5">
-            {KRITERIA_META.map((meta) => {
-              const valWilayah = wilayahData[meta.kode] || 0;
+            {activeCriteria.map((meta) => {
+              const valWilayah = getVal(wilayahData, meta.kode);
               const valAvg = avgStats[meta.kode] || 0;
-              const isCost = meta.tipe === 'Cost';
+              const isCost = String(meta.atribut || 'cost').toLowerCase() === 'cost';
               // Jika cost dan nilai wilayah lebih rendah dari rerata -> Titik Buta!
               const isDeficit = isCost ? valWilayah < valAvg : valWilayah > valAvg;
 
@@ -110,8 +125,8 @@ export default function WilayahDetailModal({ isOpen, onClose, wilayahData, allWi
                 <div key={meta.kode} className="bg-slate-50/70 border border-[#CBD5E1] rounded-xl p-3 text-xs">
                   <div className="flex justify-between items-center mb-1.5">
                     <div>
-                      <span className="font-bold text-[#0F172A]">{meta.nama}</span>
-                      <span className="text-[#64748B] ml-1.5 text-[11px]">({meta.desc})</span>
+                      <span className="font-bold text-[#0F172A]">{meta.kode}: {meta.nama}</span>
+                      <span className="text-[#64748B] ml-1.5 text-[11px]">({isCost ? 'Cost' : 'Benefit'})</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-bold text-[#0F172A] tabular-nums">

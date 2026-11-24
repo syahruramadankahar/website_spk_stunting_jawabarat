@@ -35,7 +35,7 @@ const SAATY_OPTIONS = [
   { value: 0.1111, label: '1/9 (0.111) - Kebalikan 9' },
 ];
 
-const KRITERIA_INFO = [
+const DEFAULT_KRITERIA_INFO = [
   { kode: 'C1', nama: 'Prevalensi Stunting' },
   { kode: 'C2', nama: 'ASI Eksklusif' },
   { kode: 'C3', nama: 'Imunisasi Dasar Lengkap' },
@@ -44,11 +44,25 @@ const KRITERIA_INFO = [
   { kode: 'C6', nama: 'Akses Air Minum Layak' },
 ];
 
+function findClosestSaatyValue(val) {
+  let closest = SAATY_OPTIONS[8].value; // default 1.0
+  let minDiff = Infinity;
+  for (const opt of SAATY_OPTIONS) {
+    const diff = Math.abs(opt.value - val);
+    if (diff < minDiff) {
+      minDiff = diff;
+      closest = opt.value;
+    }
+  }
+  return minDiff < 0.01 ? closest : val;
+}
+
 export default function AhpPage({ setActiveMenu }) {
   const { showToast } = useToast();
   const { withLoading } = useLoading();
   const [loading, setLoading] = useState(true);
   const [calculating, setCalculating] = useState(false);
+  const [kriteriaInfo, setKriteriaInfo] = useState(DEFAULT_KRITERIA_INFO);
   const [matrix, setMatrix] = useState([
     [1.0, 2.0, 3.0, 3.0, 3.0, 4.0],
     [0.5, 1.0, 2.0, 2.0, 2.0, 3.0],
@@ -62,18 +76,21 @@ export default function AhpPage({ setActiveMenu }) {
   const [flashCol, setFlashCol] = useState(null);
 
   useEffect(() => {
-    loadDefaultMatrix();
+    loadSavedAhpState();
   }, []);
 
-  const loadDefaultMatrix = async () => {
+  const loadSavedAhpState = async () => {
     try {
       setLoading(true);
       const res = await spkApi.getAhpDefault();
+      if (res.kriteria_info && res.kriteria_info.length > 0) {
+        setKriteriaInfo(res.kriteria_info);
+      }
       if (res.matrix) setMatrix(res.matrix);
       if (res.calculation) setCalcResult(res.calculation);
     } catch (err) {
-      console.error('Error load AHP default:', err);
-      showToast('Gagal memuat matriks awal AHP', 'error');
+      console.error('Error load AHP state:', err);
+      showToast('Gagal memuat matriks AHP dari Supabase', 'error');
     } finally {
       setLoading(false);
     }
@@ -136,20 +153,27 @@ export default function AhpPage({ setActiveMenu }) {
     try {
       await withLoading(
         async () => {
-          await loadDefaultMatrix();
+          const res = await spkApi.resetAhp();
+          if (res.kriteria_info && res.kriteria_info.length > 0) {
+            setKriteriaInfo(res.kriteria_info);
+          }
+          if (res.matrix) setMatrix(res.matrix);
+          if (res.calculation) setCalcResult(res.calculation);
         },
         'Mereset Matriks AHP...',
         'Standar Bappenas No. 42/PRN/2021',
         450
       );
-      showToast('Matriks AHP dikembalikan ke standar referensi Saaty', 'info');
+      showToast('Matriks AHP & bobot di Supabase dikembalikan ke standar Saaty', 'info');
     } catch (err) {
       console.error(err);
+      showToast('Gagal mereset matriks AHP: ' + (err.response?.data?.detail || err.message), 'error');
     }
   };
 
-  // Hitung jumlah kolom otomatis
-  const colSums = [0, 1, 2, 3, 4, 5].map((colIdx) =>
+  // Hitung jumlah kolom otomatis sesuai dimensi matriks aktif
+  const numCols = matrix.length;
+  const colSums = Array.from({ length: numCols }, (_, colIdx) =>
     matrix.reduce((sum, row) => sum + (row[colIdx] || 0), 0)
   );
 
@@ -165,7 +189,7 @@ export default function AhpPage({ setActiveMenu }) {
             Pembobotan Kriteria (Metode AHP)
           </h2>
           <p className="text-xs text-[#475569] mt-0.5">
-            Penetapan bobot prioritas 6 kriteria intervensi melalui matriks perbandingan berpasangan Saaty dan uji rasio konsistensi
+            Penetapan bobot prioritas {kriteriaInfo.length} kriteria intervensi melalui matriks perbandingan berpasangan Saaty dan uji rasio konsistensi
           </p>
         </div>
 
@@ -218,7 +242,7 @@ export default function AhpPage({ setActiveMenu }) {
                 <thead>
                   <tr className="bg-slate-50 border-b border-[#CBD5E1] text-[11px] font-bold text-[#475569]">
                     <th className="py-3 px-3 text-left w-36 sticky left-0 bg-slate-50 z-20 shadow-[2px_0_4px_rgba(0,0,0,0.04)]">KRITERIA</th>
-                    {KRITERIA_INFO.map((k, colIdx) => (
+                    {kriteriaInfo.map((k, colIdx) => (
                       <th
                         key={k.kode}
                         className={`py-3 px-2 w-28 transition-colors ${
@@ -234,11 +258,13 @@ export default function AhpPage({ setActiveMenu }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F1F5F9]">
-                  {matrix.map((row, rIdx) => (
+                  {matrix.map((row, rIdx) => {
+                    const rowMeta = kriteriaInfo[rIdx] || { kode: `C${rIdx + 1}`, nama: `Kriteria ${rIdx + 1}` };
+                    return (
                     <tr key={rIdx} className="hover:bg-slate-50/50">
                       <td className="py-3 px-3 text-left font-bold text-[#0F172A] bg-slate-50 border-r border-[#CBD5E1] sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.04)]">
-                        <span className="font-mono text-[#1E40AF] mr-1">{KRITERIA_INFO[rIdx].kode}:</span>
-                        <span>{KRITERIA_INFO[rIdx].nama}</span>
+                        <span className="font-mono text-[#1E40AF] mr-1">{rowMeta.kode}:</span>
+                        <span>{rowMeta.nama}</span>
                       </td>
 
                       {row.map((val, cIdx) => {
@@ -259,10 +285,11 @@ export default function AhpPage({ setActiveMenu }) {
                         }
 
                         if (isUpper) {
+                          const selectVal = findClosestSaatyValue(val);
                           return (
                             <td key={cIdx} className="py-2 px-1">
                               <select
-                                value={val}
+                                value={selectVal}
                                 onChange={(e) => handleCellChange(rIdx, cIdx, e.target.value)}
                                 className="w-full text-center py-1.5 px-1 font-mono text-xs font-semibold bg-white border border-[#CBD5E1] rounded-lg focus:outline-none focus:border-[#1E40AF] text-[#0F172A] hover:border-[#1E40AF] transition-colors cursor-pointer"
                               >
@@ -291,7 +318,8 @@ export default function AhpPage({ setActiveMenu }) {
                         );
                       })}
                     </tr>
-                  ))}
+                    );
+                  })}
 
                   {/* Baris Jumlah Kolom */}
                   <tr className="bg-slate-100/80 font-bold border-t-2 border-[#CBD5E1] text-[#0F172A]">
@@ -383,15 +411,19 @@ export default function AhpPage({ setActiveMenu }) {
                       <tbody className="divide-y divide-[#F1F5F9]">
                         {calcResult.weights.map((w, idx) => {
                           const pct = (w * 100).toFixed(2);
+                          const meta = kriteriaInfo[idx] || {
+                            kode: calcResult.kriteria_codes?.[idx] || `C${idx + 1}`,
+                            nama: `Kriteria ${idx + 1}`,
+                          };
                           return (
                             <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
                               <td className="py-3 px-3 text-center">
                                 <span className="font-mono font-bold text-xs bg-[#EFF6FF] text-[#1E40AF] px-2 py-0.5 rounded">
-                                  {KRITERIA_INFO[idx].kode}
+                                  {meta.kode}
                                 </span>
                               </td>
                               <td className="py-3 px-3 font-semibold text-[#0F172A]">
-                                {KRITERIA_INFO[idx].nama}
+                                {meta.nama}
                               </td>
                               <td className="py-3 px-3 text-right font-mono font-bold text-[#0F172A] tabular-nums">
                                 {w.toFixed(4)}
@@ -461,9 +493,9 @@ export default function AhpPage({ setActiveMenu }) {
                     </div>
 
                     <div className="flex justify-between items-center py-1.5 border-b border-[#F1F5F9]">
-                      <Tooltip content="Indeks acak matriks Saaty untuk ukuran matriks n=6 adalah tetap sebesar 1.24.">
+                      <Tooltip content={`Indeks acak matriks Saaty untuk ukuran matriks n=${matrix.length}.`}>
                         <span className="text-[#64748B] cursor-help underline decoration-dotted">
-                          Random Index (RI, n=6)
+                          Random Index (RI, n={matrix.length})
                         </span>
                       </Tooltip>
                       <span className="font-mono font-bold text-[#0F172A] tabular-nums">

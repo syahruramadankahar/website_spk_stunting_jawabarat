@@ -5,9 +5,8 @@ import {
   SlidersHorizontal,
   CalendarRange,
   AlertTriangle,
-  Info,
 } from 'lucide-react';
-import { spkApi } from '../services/api';
+import { alternatifApi, kriteriaApi, spkApi } from '../services/api';
 import StatusBadge from '../components/ui/StatusBadge';
 import { SkeletonCard, SkeletonTable } from '../components/ui/Skeleton';
 import Tooltip from '../components/ui/Tooltip';
@@ -19,6 +18,9 @@ export default function DashboardPage({ setActiveMenu }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [topsisData, setTopsisData] = useState(null);
+  const [alternatifList, setAlternatifList] = useState([]);
+  const [kriteriaList, setKriteriaList] = useState([]);
+  const [ahpCalculation, setAhpCalculation] = useState(null);
   const [selectedWilayah, setSelectedWilayah] = useState(null);
 
   useEffect(() => {
@@ -31,19 +33,71 @@ export default function DashboardPage({ setActiveMenu }) {
       setError(null);
       await withLoading(
         async () => {
-          const res = await spkApi.getTopsisResults();
-          setTopsisData(res);
+          const [altRes, kritRes, topsisRes, ahpRes] = await Promise.all([
+            alternatifApi.getAll(),
+            kriteriaApi.getAll(),
+            spkApi.getTopsisResults(),
+            spkApi.getAhpDefault(),
+          ]);
+          setAlternatifList(altRes || []);
+          setKriteriaList(kritRes || []);
+          setTopsisData(topsisRes || null);
+          setAhpCalculation(ahpRes?.calculation || null);
         },
         'Memuat Dashboard SPK...',
-        'Hasil Pemetaan Titik Buta 35 Wilayah'
+        'Sinkronisasi Data Real Supabase'
       );
     } catch (err) {
       console.error('Error load dashboard:', err);
-      setError('Gagal memuat data dari server. Pastikan backend FastAPI sedang berjalan di port 8000.');
+      setError(
+        err.response?.data?.detail ||
+          'Gagal memuat data dari server. Pastikan backend FastAPI dan koneksi Supabase aktif.'
+      );
     } finally {
       setLoading(false);
     }
   };
+
+  // Metrik Dinamis Card 1: Alternatif / Wilayah
+  const totalWilayah = alternatifList.length;
+  const kabCount = alternatifList.filter((a) =>
+    String(a.wilayah || '').toLowerCase().includes('kabupaten')
+  ).length;
+  const kotaCount = alternatifList.filter((a) =>
+    String(a.wilayah || '').toLowerCase().includes('kota')
+  ).length;
+  const customWilayahCount = Math.max(0, totalWilayah - kabCount - kotaCount);
+
+  const summary = topsisData?.summary || {
+    total_wilayah: totalWilayah,
+    total_kritis: 0,
+    total_sedang: 0,
+    total_terkendali: 0,
+  };
+
+  const wilayahSubtext =
+    customWilayahCount === 0 && (kabCount > 0 || kotaCount > 0)
+      ? `${kabCount} Kab • ${kotaCount} Kota Madya`
+      : `${summary.total_kritis} Kritis • ${summary.total_sedang} Sedang • ${summary.total_terkendali} Terkendali`;
+
+  // Metrik Dinamis Card 2: Kriteria & Status AHP
+  const totalKriteria = kriteriaList.length;
+  const benefitCount = kriteriaList.filter(
+    (k) => String(k.atribut || '').toLowerCase() === 'benefit'
+  ).length;
+  const costCount = kriteriaList.filter(
+    (k) => String(k.atribut || '').toLowerCase() === 'cost'
+  ).length;
+
+  const crVal = ahpCalculation?.cr;
+  const isAhpConsistent = ahpCalculation?.is_consistent;
+  const ahpBadgeText =
+    typeof crVal === 'number'
+      ? `CR ${crVal.toFixed(4)} • ${isAhpConsistent ? 'Valid' : 'Revisi'}`
+      : 'Belum Dikalibrasi';
+
+  // Metrik Dinamis Card 3: Status Intervensi & Waktu Pembaruan Terakhir
+  const computedAt = topsisData?.computed_at || '-';
 
   const top5 = topsisData?.rankings?.slice(0, 5) || [];
   const allRankings = topsisData?.rankings || [];
@@ -81,7 +135,7 @@ export default function DashboardPage({ setActiveMenu }) {
         </div>
       </section>
 
-      {/* 3 Statistic Cards */}
+      {/* 3 Statistic Cards (100% Data Real dari API & Supabase) */}
       {loading ? (
         <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
           <SkeletonCard />
@@ -90,51 +144,76 @@ export default function DashboardPage({ setActiveMenu }) {
         </section>
       ) : (
         <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
-          {/* Card 1 */}
+          {/* Card 1: Total Wilayah / Alternatif */}
           <div className="bg-white border border-[#CBD5E1] rounded-[24px] p-5 sm:p-6 flex items-center gap-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
             <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#EFF6FF] border border-[#DBEAFE] flex items-center justify-center text-[#1E40AF] shrink-0">
               <Building2 className="w-6 h-6 sm:w-7 sm:h-7" />
             </div>
             <div>
-              <p className="text-[11px] sm:text-xs font-bold text-[#64748B] uppercase tracking-wider">TOTAL KABUPATEN/KOTA</p>
-              <div className="flex items-baseline gap-2 mt-1">
-                <h3 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A] tracking-tight">35</h3>
+              <p className="text-[11px] sm:text-xs font-bold text-[#64748B] uppercase tracking-wider">
+                TOTAL KABUPATEN/KOTA
+              </p>
+              <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                <h3 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A] font-mono tabular-nums tracking-tight">
+                  {totalWilayah}
+                </h3>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1E40AF] border border-[#DBEAFE]">
-                  100% Terpetakan
+                  {totalWilayah > 0 ? '100% Terpetakan' : 'Data Kosong'}
                 </span>
               </div>
-              <p className="text-xs text-[#64748B] mt-1">29 Kab • 6 Kota Madya</p>
+              <p className="text-xs text-[#64748B] mt-1">{wilayahSubtext}</p>
             </div>
           </div>
 
-          {/* Card 2 */}
+          {/* Card 2: Total Kriteria */}
           <div className="bg-white border border-[#CBD5E1] rounded-[24px] p-5 sm:p-6 flex items-center gap-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
             <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#EFF6FF] border border-[#DBEAFE] flex items-center justify-center text-[#1E40AF] shrink-0">
               <SlidersHorizontal className="w-6 h-6 sm:w-7 sm:h-7" />
             </div>
             <div>
-              <p className="text-[11px] sm:text-xs font-bold text-[#64748B] uppercase tracking-wider">TOTAL KRITERIA</p>
-              <div className="flex items-baseline gap-2 mt-1">
-                <h3 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A] tracking-tight">6</h3>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#EFF6FF] text-[#1E40AF] border border-[#DBEAFE]">
-                  AHP Terkalibrasi
+              <p className="text-[11px] sm:text-xs font-bold text-[#64748B] uppercase tracking-wider">
+                TOTAL KRITERIA
+              </p>
+              <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                <h3 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A] font-mono tabular-nums tracking-tight">
+                  {totalKriteria}
+                </h3>
+                <span
+                  className={`text-[11px] font-bold px-2 py-0.5 rounded-full border font-mono ${
+                    typeof crVal === 'number' && !isAhpConsistent
+                      ? 'bg-[#FFF1F2] text-[#BE123C] border-[#FFE4E6]'
+                      : 'bg-[#EFF6FF] text-[#1E40AF] border-[#DBEAFE]'
+                  }`}
+                >
+                  {ahpBadgeText}
                 </span>
               </div>
-              <p className="text-xs text-[#64748B] mt-1">1 Benefit (Beban) • 5 Cost (Supply)</p>
+              <p className="text-xs text-[#64748B] mt-1">
+                {benefitCount} Benefit (Beban) • {costCount} Cost (Supply)
+              </p>
             </div>
           </div>
 
-          {/* Card 3 */}
+          {/* Card 3: Status Lokus Kritis & Pembaruan Terakhir */}
           <div className="bg-white border border-[#CBD5E1] rounded-[24px] p-5 sm:p-6 flex items-center gap-4 shadow-[0_1px_3px_rgba(0,0,0,0.05)] sm:col-span-2 xl:col-span-1">
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#EFF6FF] border border-[#DBEAFE] flex items-center justify-center text-[#1E40AF] shrink-0">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#FFF1F2] border border-[#FFE4E6] flex items-center justify-center text-[#DC2626] shrink-0">
               <CalendarRange className="w-6 h-6 sm:w-7 sm:h-7" />
             </div>
             <div>
-              <p className="text-[11px] sm:text-xs font-bold text-[#64748B] uppercase tracking-wider">TAHUN DATA AGREGASI</p>
-              <div className="flex items-baseline gap-2 mt-1">
-                <h3 className="text-xl sm:text-2xl font-extrabold text-[#0F172A] font-mono tracking-tight">2021–2024</h3>
+              <p className="text-[11px] sm:text-xs font-bold text-[#64748B] uppercase tracking-wider">
+                LOKUS KRITIS (VI ≥ 0.667)
+              </p>
+              <div className="flex items-baseline gap-2 mt-1 flex-wrap">
+                <h3 className="text-2xl sm:text-3xl font-extrabold text-[#991B1B] font-mono tabular-nums tracking-tight">
+                  {summary.total_kritis}
+                </h3>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#FFF1F2] text-[#BE123C] border border-[#FFE4E6]">
+                  Periode 2021–2024
+                </span>
               </div>
-              <p className="text-xs text-[#64748B] mt-1">SSGI, SKI & e-PPGBM Terpadu</p>
+              <p className="text-xs text-[#64748B] mt-1 truncate max-w-[260px]" title={`Pembaruan TOPSIS: ${computedAt}`}>
+                Sedang: {summary.total_sedang} • Terkendali: {summary.total_terkendali}
+              </p>
             </div>
           </div>
         </section>
@@ -146,14 +225,14 @@ export default function DashboardPage({ setActiveMenu }) {
           <div>
             <h3 className="text-base sm:text-lg font-bold text-[#0F172A]">Top 5 Lokus Titik Buta Intervensi Stunting</h3>
             <p className="text-xs text-[#64748B] mt-0.5">
-              Prioritas wilayah dengan korelasi beban tinggi dan ketercukupan layanan intervensi paling rendah
+              Prioritas wilayah dengan korelasi beban tinggi dan ketercukupan layanan intervensi paling rendah • Update: <span className="font-mono">{computedAt}</span>
             </p>
           </div>
           <button
             onClick={() => setActiveMenu('hasil')}
             className="bg-[#EFF6FF] text-[#1E40AF] hover:bg-[#DBEAFE] border border-[#DBEAFE] text-xs font-bold px-3.5 sm:px-4 py-2 rounded-full flex items-center gap-1.5 transition-all shadow-sm cursor-pointer ml-auto"
           >
-            <span>Lihat Semua 35 Wilayah</span>
+            <span>Lihat Semua {totalWilayah} Wilayah</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -191,7 +270,7 @@ export default function DashboardPage({ setActiveMenu }) {
 
                   return (
                     <tr
-                      key={item.kode}
+                      key={item.kode || item.wilayah}
                       onClick={() => setSelectedWilayah(item)}
                       title="Klik untuk melihat perbandingan indikator"
                       className="hover:bg-blue-50/40 cursor-pointer transition-colors group"
@@ -216,9 +295,11 @@ export default function DashboardPage({ setActiveMenu }) {
                       {/* Kabupaten / Kota */}
                       <td className="py-3.5 px-3 font-semibold text-[#0F172A] group-hover:text-[#1E40AF] transition-colors">
                         {item.wilayah}
-                        <span className="ml-2 font-mono text-[11px] font-normal text-[#64748B]">
-                          ({item.kode})
-                        </span>
+                        {item.kode && (
+                          <span className="ml-2 font-mono text-[11px] font-normal text-[#64748B]">
+                            ({item.kode})
+                          </span>
+                        )}
                       </td>
 
                       {/* Nilai Vi */}
@@ -254,19 +335,17 @@ export default function DashboardPage({ setActiveMenu }) {
                 })}
               </tbody>
             </table>
-            <p className="text-[11px] text-[#64748B] mt-3 italic">
-              *Klik pada baris kabupaten/kota untuk melihat detail komparasi indikator terhadap rerata provinsi.
-            </p>
           </div>
         )}
       </section>
 
-      {/* Wilayah Detail Modal */}
+      {/* Modal Detail Wilayah */}
       <WilayahDetailModal
         isOpen={!!selectedWilayah}
         onClose={() => setSelectedWilayah(null)}
         wilayahData={selectedWilayah}
         allWilayahList={allRankings}
+        criteriaInfo={topsisData?.steps?.criteria_info}
       />
     </div>
   );

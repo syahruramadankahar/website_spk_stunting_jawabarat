@@ -48,8 +48,16 @@ export const kriteriaApi = {
     const res = await apiClient.get(`/api/kriteria/${kode}`);
     return res.data;
   },
+  create: async (data) => {
+    const res = await apiClient.post('/api/kriteria', data);
+    return res.data;
+  },
   update: async (kode, data) => {
     const res = await apiClient.put(`/api/kriteria/${kode}`, data);
+    return res.data;
+  },
+  delete: async (kode) => {
+    const res = await apiClient.delete(`/api/kriteria/${kode}`);
     return res.data;
   },
   resetDefault: async () => {
@@ -117,6 +125,10 @@ export const alternatifApi = {
 export const spkApi = {
   getAhpDefault: async () => {
     const res = await apiClient.get('/api/spk/ahp/default-matrix');
+    return res.data;
+  },
+  resetAhp: async () => {
+    const res = await apiClient.post('/api/spk/ahp/reset-default');
     return res.data;
   },
   calculateAhp: async (matrix) => {

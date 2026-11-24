@@ -1,4 +1,4 @@
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Optional
 from app.models.schemas import AhpCalculationResult
 
 # Matriks Perbandingan Berpasangan Default (6x6) sesuai ACC Dosen
@@ -22,29 +22,45 @@ RANDOM_INDEX: Dict[int, float] = {
     7: 1.32,
     8: 1.41,
     9: 1.45,
-    10: 1.49
+    10: 1.49,
+    11: 1.51,
+    12: 1.48,
+    13: 1.56,
+    14: 1.57,
+    15: 1.59,
 }
 
 KRITERIA_CODES = ["C1", "C2", "C3", "C4", "C5", "C6"]
 
 
-def hitung_ahp(matrix_input: List[List[float]] = None) -> AhpCalculationResult:
+def hitung_ahp(
+    matrix_input: Optional[List[List[float]]] = None,
+    kriteria_codes: Optional[List[str]] = None
+) -> AhpCalculationResult:
     """
-    Menghitung bobot prioritas AHP dan uji konsistensi (CR) menggunakan Python murni.
+    Menghitung bobot prioritas AHP dan uji konsistensi (CR) secara adaptif (NxN)
+    menggunakan Python murni tanpa numpy.
     Algoritma:
       1. Hitung jumlah tiap kolom (col_sums).
       2. Normalisasi matriks: elemen matriks dibagi jumlah kolomnya.
       3. Hitung bobot prioritas (Eigen Vector): rata-rata tiap baris ternormalisasi.
-      4. Hitung lambda_max, CI, dan CR dengan RI=1.24 untuk n=6.
+      4. Hitung lambda_max, CI, dan CR sesuai tabel Random Index (RI) untuk n kriteria.
     """
     if matrix_input is None:
         raw_matrix = [list(row) for row in DEFAULT_AHP_MATRIX]
     else:
-        raw_matrix = [list(row) for row in matrix_input]
+        raw_matrix = [[float(cell) for cell in row] for row in matrix_input]
 
     n = len(raw_matrix)
+    if n == 0:
+        raise ValueError("Matriks perbandingan tidak boleh kosong.")
     if any(len(row) != n for row in raw_matrix):
-        raise ValueError("Matriks perbandingan harus bujursangkar (persegi).")
+        raise ValueError("Matriks perbandingan harus bujursangkar (persegi NxN).")
+
+    if kriteria_codes and len(kriteria_codes) == n:
+        codes = [str(c) for c in kriteria_codes]
+    else:
+        codes = [KRITERIA_CODES[i] if i < len(KRITERIA_CODES) else f"C{i+1}" for i in range(n)]
 
     # 1. Jumlah per kolom
     col_sums = [sum(raw_matrix[i][j] for i in range(n)) for j in range(n)]
@@ -59,17 +75,22 @@ def hitung_ahp(matrix_input: List[List[float]] = None) -> AhpCalculationResult:
     weights = [sum(norm_matrix[i]) / n for i in range(n)]
 
     # 4. Uji Konsistensi (Consistency Ratio / CR)
-    eigen_values = []
-    for i in range(n):
-        row_dot = sum(raw_matrix[i][j] * weights[j] for j in range(n))
-        w_i = weights[i]
-        eigen_values.append(row_dot / w_i if w_i != 0 else 0.0)
+    if n <= 2:
+        lambda_max = float(n)
+        ci = 0.0
+        ri = 0.0
+        cr = 0.0
+    else:
+        eigen_values = []
+        for i in range(n):
+            row_dot = sum(raw_matrix[i][j] * weights[j] for j in range(n))
+            w_i = weights[i]
+            eigen_values.append(row_dot / w_i if w_i != 0 else 0.0)
 
-    lambda_max = sum(eigen_values) / n if n > 0 else 0.0
-
-    ci = (lambda_max - n) / (n - 1) if n > 1 else 0.0
-    ri = RANDOM_INDEX.get(n, 1.24)
-    cr = ci / ri if ri > 0 else 0.0
+        lambda_max = sum(eigen_values) / n
+        ci = (lambda_max - n) / (n - 1)
+        ri = RANDOM_INDEX.get(n, 1.59)
+        cr = ci / ri if ri > 0 else 0.0
 
     is_consistent = cr <= 0.1
     status_label = (
@@ -79,8 +100,8 @@ def hitung_ahp(matrix_input: List[List[float]] = None) -> AhpCalculationResult:
     )
 
     weights_dict = {
-        KRITERIA_CODES[i]: float(weights[i])
-        for i in range(min(n, len(KRITERIA_CODES)))
+        codes[i]: float(weights[i])
+        for i in range(n)
     }
 
     return AhpCalculationResult(
@@ -95,5 +116,5 @@ def hitung_ahp(matrix_input: List[List[float]] = None) -> AhpCalculationResult:
         cr=float(cr),
         is_consistent=is_consistent,
         status_label=status_label,
-        kriteria_codes=KRITERIA_CODES[:n]
+        kriteria_codes=codes
     )
