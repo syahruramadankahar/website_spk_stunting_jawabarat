@@ -1,4 +1,3 @@
-import numpy as np
 from typing import List, Dict, Any, Tuple
 from app.models.schemas import AhpCalculationResult
 
@@ -13,8 +12,6 @@ DEFAULT_AHP_MATRIX: List[List[float]] = [
 ]
 
 # Random Index (RI) standar Saaty
-# n:  1     2     3     4     5     6     7     8     9    10
-# RI: 0.00, 0.00, 0.58, 0.90, 1.12, 1.24, 1.32, 1.41, 1.45, 1.49
 RANDOM_INDEX: Dict[int, float] = {
     1: 0.00,
     2: 0.00,
@@ -33,7 +30,7 @@ KRITERIA_CODES = ["C1", "C2", "C3", "C4", "C5", "C6"]
 
 def hitung_ahp(matrix_input: List[List[float]] = None) -> AhpCalculationResult:
     """
-    Menghitung bobot prioritas AHP dan uji konsistensi (CR).
+    Menghitung bobot prioritas AHP dan uji konsistensi (CR) menggunakan Python murni.
     Algoritma:
       1. Hitung jumlah tiap kolom (col_sums).
       2. Normalisasi matriks: elemen matriks dibagi jumlah kolomnya.
@@ -41,30 +38,38 @@ def hitung_ahp(matrix_input: List[List[float]] = None) -> AhpCalculationResult:
       4. Hitung lambda_max, CI, dan CR dengan RI=1.24 untuk n=6.
     """
     if matrix_input is None:
-        raw_matrix = np.array(DEFAULT_AHP_MATRIX, dtype=float)
+        raw_matrix = [list(row) for row in DEFAULT_AHP_MATRIX]
     else:
-        raw_matrix = np.array(matrix_input, dtype=float)
+        raw_matrix = [list(row) for row in matrix_input]
 
-    n = raw_matrix.shape[0]
-    if n != raw_matrix.shape[1]:
+    n = len(raw_matrix)
+    if any(len(row) != n for row in raw_matrix):
         raise ValueError("Matriks perbandingan harus bujursangkar (persegi).")
 
     # 1. Jumlah per kolom
-    col_sums = raw_matrix.sum(axis=0)
+    col_sums = [sum(raw_matrix[i][j] for i in range(n)) for j in range(n)]
 
     # 2. Normalisasi matriks AHP
-    norm_matrix = raw_matrix / col_sums
+    norm_matrix = [
+        [raw_matrix[i][j] / col_sums[j] if col_sums[j] != 0 else 0.0 for j in range(n)]
+        for i in range(n)
+    ]
 
     # 3. Bobot prioritas (Eigen Vector)
-    weights = norm_matrix.mean(axis=1)
+    weights = [sum(norm_matrix[i]) / n for i in range(n)]
 
     # 4. Uji Konsistensi (Consistency Ratio / CR)
-    eigen_values = raw_matrix.dot(weights) / weights
-    lambda_max = float(eigen_values.mean())
+    eigen_values = []
+    for i in range(n):
+        row_dot = sum(raw_matrix[i][j] * weights[j] for j in range(n))
+        w_i = weights[i]
+        eigen_values.append(row_dot / w_i if w_i != 0 else 0.0)
 
-    ci = float((lambda_max - n) / (n - 1)) if n > 1 else 0.0
+    lambda_max = sum(eigen_values) / n if n > 0 else 0.0
+
+    ci = (lambda_max - n) / (n - 1) if n > 1 else 0.0
     ri = RANDOM_INDEX.get(n, 1.24)
-    cr = float(ci / ri) if ri > 0 else 0.0
+    cr = ci / ri if ri > 0 else 0.0
 
     is_consistent = cr <= 0.1
     status_label = (
@@ -79,7 +84,7 @@ def hitung_ahp(matrix_input: List[List[float]] = None) -> AhpCalculationResult:
     }
 
     return AhpCalculationResult(
-        matrix=raw_matrix.tolist(),
+        matrix=raw_matrix,
         col_sums=[float(x) for x in col_sums],
         normalized_matrix=[[float(cell) for cell in row] for row in norm_matrix],
         weights=[float(w) for w in weights],

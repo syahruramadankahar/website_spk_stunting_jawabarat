@@ -1,6 +1,6 @@
 import io
-import pandas as pd
-from typing import List, Optional
+import openpyxl
+from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from app.models.schemas import (
@@ -113,7 +113,7 @@ def reset_alternatif_to_default():
 
 def clean_numeric_value(val) -> Optional[float]:
     """Mengonversi nilai ke float, mendukung angka desimal titik (25.03) maupun koma (25,03)."""
-    if pd.isna(val):
+    if val is None:
         return None
     if isinstance(val, (int, float)):
         return float(val)
@@ -133,80 +133,83 @@ def clean_numeric_value(val) -> Optional[float]:
     except Exception:
         return None
 
-def normalize_col_header(col_str: str) -> str:
+def normalize_col_header(col_str: Any) -> str:
     """Membersihkan string header kolom dari linebreak dan keterangan tipe."""
-    s = str(col_str).lower().replace("\n", " ").replace("\r", " ")
+    s = str(col_str or "").lower().replace("\n", " ").replace("\r", " ")
     s = s.replace("(benefit)", "").replace("(cost)", "").replace("(%)", "").strip()
     return s
 
-def extract_alternatif_dataframe(df_raw: pd.DataFrame) -> Optional[pd.DataFrame]:
+def extract_rows_from_sheet(sheet) -> List[Dict[str, Any]]:
     """
-    Mengekstrak kolom Wilayah dan C1-C6 dari dataframe Excel.
+    Mengekstrak baris data Wilayah dan C1-C6 dari worksheet openpyxl.
     Mendukung format template baru (header nama lengkap + benefit/cost)
     maupun format lama (C1..C6) dan fallback posisi 7 kolom.
     """
-    if df_raw.empty or df_raw.shape[1] < 2:
-        return None
+    rows = list(sheet.iter_rows(values_only=True))
+    if not rows or len(rows) < 2:
+        return []
 
-    raw_cols = [str(c).strip() for c in df_raw.columns]
-    norm_cols = [normalize_col_header(c) for c in raw_cols]
+    # Baris pertama diasumsikan sebagai header
+    raw_headers = [str(c or "").strip() for c in rows[0]]
+    norm_headers = [normalize_col_header(c) for c in raw_headers]
 
-    # Cari index kolom Wilayah
     idx_wilayah = None
-    for i, c in enumerate(norm_cols):
+    for i, c in enumerate(norm_headers):
         if any(w in c for w in ["wilayah", "kabupaten", "kota", "nama"]):
             idx_wilayah = i
             break
 
-    # Cari kolom C1 s.d C6 berdasarkan kata kunci
     keywords_map = {
-        "C1": ["c1", "stunting", "prevalensi"],
-        "C2": ["c2", "asi", "eksklusif"],
-        "C3": ["c3", "imunisasi", "lengkap"],
-        "C4": ["c4", "ttd", "tablet", "darah", "bumil"],
-        "C5": ["c5", "sanitasi", "jamban"],
-        "C6": ["c6", "air", "minum"],
+        "c1": ["c1", "stunting", "prevalensi"],
+        "c2": ["c2", "asi", "eksklusif"],
+        "c3": ["c3", "imunisasi", "lengkap"],
+        "c4": ["c4", "ttd", "tablet", "darah", "bumil"],
+        "c5": ["c5", "sanitasi", "jamban"],
+        "c6": ["c6", "air", "minum"],
     }
 
     matched_cols = {}
     for crit, kw_list in keywords_map.items():
-        for i, c in enumerate(norm_cols):
+        for i, c in enumerate(norm_headers):
             if i != idx_wilayah and any(kw in c for kw in kw_list):
                 matched_cols[crit] = i
                 break
 
-    df_clean = pd.DataFrame()
+    use_keyword_matching = (idx_wilayah is not None and len(matched_cols) == 6)
+    if not use_keyword_matching:
+        if len(raw_headers) < 7:
+            return []
+        idx_wilayah = 0
+        matched_cols = {f"c{k}": k for k in range(1, 7)}
 
-    # Skenario 1: Berhasil mencocokkan nama kolom (format baru atau format riset C1..C6)
-    if idx_wilayah is not None and len(matched_cols) == 6:
-        df_clean["Wilayah"] = df_raw.iloc[:, idx_wilayah]
-        for crit in ["C1", "C2", "C3", "C4", "C5", "C6"]:
-            df_clean[crit] = df_raw.iloc[:, matched_cols[crit]]
-    # Skenario 2: Fallback posisi jika minimal ada 7 kolom (col 0 = Wilayah, col 1..6 = C1..C6)
-    elif df_raw.shape[1] >= 7:
-        df_clean = df_raw.iloc[:, :7].copy()
-        df_clean.columns = ["Wilayah", "C1", "C2", "C3", "C4", "C5", "C6"]
-    else:
-        return None
+    extracted_rows = []
+    for r in rows[1:]:
+        if not r or len(r) <= idx_wilayah:
+            continue
+        wilayah_val = r[idx_wilayah]
+        if wilayah_val is None or str(wilayah_val).strip() == "":
+            continue
+        w_str = str(wilayah_val).strip()
+        if w_str.lower() in ["wilayah", "kabupaten/kota", "kabupaten / kota", "nama wilayah"]:
+            continue
 
-    # Hapus baris jika baris pertama terulang teks header
-    if len(df_clean) > 0 and str(df_clean["Wilayah"].iloc[0]).strip().lower() in [
-        "wilayah", "kabupaten/kota", "kabupaten / kota", "nama wilayah"
-    ]:
-        df_clean = df_clean.drop(0).reset_index(drop=True)
+        c_vals = {}
+        has_any_num = False
+        for crit in ["c1", "c2", "c3", "c4", "c5", "c6"]:
+            c_idx = matched_cols[crit]
+            val = r[c_idx] if c_idx < len(r) else None
+            num = clean_numeric_value(val)
+            c_vals[crit] = num
+            if num is not None:
+                has_any_num = True
 
-    # Hapus row kosong pada Wilayah
-    df_clean = df_clean.dropna(subset=["Wilayah"])
-    df_clean = df_clean[df_clean["Wilayah"].astype(str).str.strip() != ""]
+        if has_any_num:
+            extracted_rows.append({
+                "wilayah": w_str,
+                **c_vals
+            })
 
-    # Parsing nilai numerik C1 s.d C6 (dukung titik maupun koma desimal)
-    for col in ["C1", "C2", "C3", "C4", "C5", "C6"]:
-        df_clean[col] = df_clean[col].apply(clean_numeric_value)
-
-    # Hapus baris yang seluruh kriteria C1..C6 bernilai NaN
-    df_clean = df_clean.dropna(subset=["C1", "C2", "C3", "C4", "C5", "C6"], how="all")
-
-    return df_clean if len(df_clean) > 0 else None
+    return extracted_rows
 
 @router.post("/import-excel")
 async def import_excel_dataset(request: Request):
@@ -215,6 +218,7 @@ async def import_excel_dataset(request: Request):
     Mendukung format single-sheet ('Data_Alternatif') dan multi-sheet tahunan ('2021', '2022', dst.).
     Mendukung format header nama indikator lengkap maupun format kode kriteria singkat C1-C6.
     Otomatis mengabaikan sheet bertema panduan/petunjuk/readme.
+    Menggunakan openpyxl murni tanpa dependensi pandas.
     """
     content_type = request.headers.get("content-type", "")
     file_bytes = None
@@ -250,8 +254,8 @@ async def import_excel_dataset(request: Request):
 
     try:
         excel_io = io.BytesIO(file_bytes)
-        xls = pd.ExcelFile(excel_io)
-        sheet_names = xls.sheet_names
+        wb = openpyxl.load_workbook(excel_io, data_only=True)
+        sheet_names = wb.sheetnames
 
         # Filter sheet: Otomatis abaikan sheet panduan/petunjuk pengisian
         valid_sheets = [
@@ -263,35 +267,42 @@ async def import_excel_dataset(request: Request):
             # Jika semua sheet terdeteksi kata kunci atau tidak ada, gunakan sheet pertama
             valid_sheets = [sheet_names[0]]
 
-        df_list = []
-        for sheet in valid_sheets:
-            df_temp = pd.read_excel(excel_io, sheet_name=sheet)
-            df_extracted = extract_alternatif_dataframe(df_temp)
-            if df_extracted is not None and len(df_extracted) > 0:
-                df_list.append(df_extracted)
+        all_rows = []
+        for sheet_name in valid_sheets:
+            sheet = wb[sheet_name]
+            extracted = extract_rows_from_sheet(sheet)
+            if extracted:
+                all_rows.extend(extracted)
 
-        if not df_list:
+        if not all_rows:
             raise ValueError("Tidak ditemukan data wilayah dan angka kriteria C1–C6 yang valid di dalam file Excel.")
 
-        if len(df_list) > 1:
-            df_all = pd.concat(df_list, ignore_index=True)
-            df_final = df_all.groupby('Wilayah', as_index=False).mean()
-        else:
-            df_final = df_list[0]
+        # Kelompokkan per wilayah dan hitung rata-rata jika terdapat multi-sheet tahunan
+        wilayah_dict = {}
+        for row in all_rows:
+            w = row["wilayah"]
+            if w not in wilayah_dict:
+                wilayah_dict[w] = {
+                    "count": {c: 0 for c in ["c1", "c2", "c3", "c4", "c5", "c6"]},
+                    "sum": {c: 0.0 for c in ["c1", "c2", "c3", "c4", "c5", "c6"]}
+                }
+            for c in ["c1", "c2", "c3", "c4", "c5", "c6"]:
+                val = row.get(c)
+                if val is not None:
+                    wilayah_dict[w]["sum"][c] += val
+                    wilayah_dict[w]["count"][c] += 1
 
         new_alternatives = []
-        for i, row in df_final.iterrows():
-            wilayah_name = str(row['Wilayah']).strip()
-            new_alternatives.append({
+        for i, (w_name, stats) in enumerate(wilayah_dict.items()):
+            new_alt = {
                 "kode": f"A{i+1:02d}",
-                "wilayah": wilayah_name,
-                "c1": round(float(row.get('C1', 0.0) or 0.0), 4),
-                "c2": round(float(row.get('C2', 0.0) or 0.0), 4),
-                "c3": round(float(row.get('C3', 0.0) or 0.0), 4),
-                "c4": round(float(row.get('C4', 0.0) or 0.0), 4),
-                "c5": round(float(row.get('C5', 0.0) or 0.0), 4),
-                "c6": round(float(row.get('C6', 0.0) or 0.0), 4),
-            })
+                "wilayah": w_name
+            }
+            for c in ["c1", "c2", "c3", "c4", "c5", "c6"]:
+                cnt = stats["count"][c]
+                avg = stats["sum"][c] / cnt if cnt > 0 else 0.0
+                new_alt[c] = round(float(avg), 4)
+            new_alternatives.append(new_alt)
 
         app_state.replace_all_alternatif(new_alternatives)
         return {

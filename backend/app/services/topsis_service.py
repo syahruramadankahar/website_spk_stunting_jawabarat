@@ -1,4 +1,4 @@
-import numpy as np
+import math
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 from app.models.schemas import (
@@ -90,9 +90,9 @@ def hitung_topsis(
     # 1. Gunakan bobot AHP default jika tidak disediakan
     if weights is None or len(weights) != 6:
         ahp_res = hitung_ahp()
-        weights_arr = np.array(ahp_res.weights, dtype=float)
+        weights_arr = [float(w) for w in ahp_res.weights]
     else:
-        weights_arr = np.array(weights, dtype=float)
+        weights_arr = [float(w) for w in weights]
 
     # 2. Gunakan dataset alternatif default jika tidak disediakan
     if not alternatives:
@@ -108,51 +108,63 @@ def hitung_topsis(
         raise ValueError("Data alternatif tidak boleh kosong.")
 
     # Matriks angka (C1 - C6)
-    matrix_raw = np.zeros((m, 6), dtype=float)
-    for i, row in enumerate(data_list):
-        matrix_raw[i, 0] = float(row.get("c1", 0.0))
-        matrix_raw[i, 1] = float(row.get("c2", 0.0))
-        matrix_raw[i, 2] = float(row.get("c3", 0.0))
-        matrix_raw[i, 3] = float(row.get("c4", 0.0))
-        matrix_raw[i, 4] = float(row.get("c5", 0.0))
-        matrix_raw[i, 5] = float(row.get("c6", 0.0))
+    matrix_raw = [
+        [
+            float(row.get("c1", 0.0) or 0.0),
+            float(row.get("c2", 0.0) or 0.0),
+            float(row.get("c3", 0.0) or 0.0),
+            float(row.get("c4", 0.0) or 0.0),
+            float(row.get("c5", 0.0) or 0.0),
+            float(row.get("c6", 0.0) or 0.0),
+        ]
+        for row in data_list
+    ]
 
     # Sesuai formula notebook: diubah persen menjadi desimal (/ 100)
-    X = matrix_raw / 100.0
+    X = [[val / 100.0 for val in row] for row in matrix_raw]
 
     # Pembagi normalisasi (akar jumlah kuadrat per kolom)
-    divisors = np.sqrt(np.sum(X**2, axis=0))
-    # Hindari pembagian dengan nol jika ada kolom nol
-    divisors_safe = np.where(divisors == 0, 1.0, divisors)
+    divisors = []
+    for j in range(6):
+        col_sq_sum = sum(X[i][j] ** 2 for i in range(m))
+        d = math.sqrt(col_sq_sum)
+        divisors.append(d if d != 0 else 1.0)
 
-    # Matriks Ternormalisasi R
-    R = X / divisors_safe
+    # Matriks Ternormalisasi R (X dibagi divisors)
+    R = [[X[i][j] / divisors[j] for j in range(6)] for i in range(m)]
 
-    # Matriks Ternormalisasi Terbobot V
-    V = R * weights_arr
+    # Matriks Ternormalisasi Terbobot V (R dikalikan bobot AHP)
+    V = [[R[i][j] * weights_arr[j] for j in range(6)] for i in range(m)]
 
     # Penentuan Solusi Ideal Positif (A+) dan Negatif (A-)
     n = 6
-    A_pos = np.zeros(n, dtype=float)
-    A_neg = np.zeros(n, dtype=float)
+    A_pos = [0.0] * n
+    A_neg = [0.0] * n
 
     # C1 (Stunting) = BENEFIT: Titik buta/kondisi darurat stunting tertinggi (Max)
-    A_pos[0] = np.max(V[:, 0])
-    A_neg[0] = np.min(V[:, 0])
+    A_pos[0] = max(V[i][0] for i in range(m))
+    A_neg[0] = min(V[i][0] for i in range(m))
 
     # C2 - C6 (Intervensi) = COST: Titik buta/darurat intervensi terendah (Min)
     for j in range(1, n):
-        A_pos[j] = np.min(V[:, j])
-        A_neg[j] = np.max(V[:, j])
+        A_pos[j] = min(V[i][j] for i in range(m))
+        A_neg[j] = max(V[i][j] for i in range(m))
 
     # Jarak Euclidean D+ dan D-
-    D_pos = np.sqrt(np.sum((V - A_pos)**2, axis=1))
-    D_neg = np.sqrt(np.sum((V - A_neg)**2, axis=1))
+    D_pos = [
+        math.sqrt(sum((V[i][j] - A_pos[j]) ** 2 for j in range(n)))
+        for i in range(m)
+    ]
+    D_neg = [
+        math.sqrt(sum((V[i][j] - A_neg[j]) ** 2 for j in range(n)))
+        for i in range(m)
+    ]
 
-    # Nilai Preferensi Vi
-    denom = D_pos + D_neg
-    denom_safe = np.where(denom == 0, 1.0, denom)
-    V_score = D_neg / denom_safe
+    # Nilai Preferensi Vi = D- / (D+ + D-)
+    V_score = []
+    for i in range(m):
+        denom = D_pos[i] + D_neg[i]
+        V_score.append(D_neg[i] / denom if denom != 0 else 0.0)
 
     # Bangun list hasil
     items: List[Dict[str, Any]] = []
@@ -162,12 +174,12 @@ def hitung_topsis(
         items.append({
             "kode": str(data_list[i].get("kode", f"A{i+1:02d}")),
             "wilayah": str(data_list[i].get("wilayah", f"Wilayah {i+1}")),
-            "c1": float(matrix_raw[i, 0]),
-            "c2": float(matrix_raw[i, 1]),
-            "c3": float(matrix_raw[i, 2]),
-            "c4": float(matrix_raw[i, 3]),
-            "c5": float(matrix_raw[i, 4]),
-            "c6": float(matrix_raw[i, 5]),
+            "c1": float(matrix_raw[i][0]),
+            "c2": float(matrix_raw[i][1]),
+            "c3": float(matrix_raw[i][2]),
+            "c4": float(matrix_raw[i][3]),
+            "c5": float(matrix_raw[i][4]),
+            "c6": float(matrix_raw[i][5]),
             "d_pos": float(D_pos[i]),
             "d_neg": float(D_neg[i]),
             "vi": vi_val,

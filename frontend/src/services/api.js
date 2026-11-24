@@ -4,13 +4,18 @@ import axios from 'axios';
 export function getApiBaseUrl() {
   const envUrl = import.meta.env.VITE_API_BASE_URL;
 
-  // 1. Prioritaskan VITE_API_BASE_URL jika diset (terutama di Vercel Production: misal https://spk-backend.onrender.com)
+  // 1. Prioritaskan VITE_API_BASE_URL jika diset secara eksplisit
   // Menghapus trailing slash ganda agar rute API selalu bersih
   if (envUrl && envUrl.trim() !== '') {
     return envUrl.trim().replace(/\/+$/, '');
   }
 
-  // 2. Deteksi otomatis hostname dari browser untuk development multi-device LAN (HP/Tablet via IP: misal 192.168.x.x:5173 -> 192.168.x.x:8000)
+  // 2. Jika berjalan di production (Vercel fullstack), gunakan baseURL = "" agar otomatis memanggil /api/... pada domain yang sama
+  if (import.meta.env.PROD) {
+    return '';
+  }
+
+  // 3. Deteksi otomatis hostname dari browser untuk development multi-device LAN (HP/Tablet via IP: misal 192.168.x.x:5173 -> 192.168.x.x:8000)
   if (typeof window !== 'undefined' && window.location && window.location.hostname) {
     const host = window.location.hostname;
     if (host !== 'localhost' && host !== '127.0.0.1') {
@@ -18,7 +23,7 @@ export function getApiBaseUrl() {
     }
   }
 
-  // 3. Fallback default local development
+  // 4. Fallback default local development
   return 'http://localhost:8000';
 }
 
