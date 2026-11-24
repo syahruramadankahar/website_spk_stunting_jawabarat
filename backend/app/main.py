@@ -52,7 +52,7 @@ app.include_router(spk.router, prefix=settings.API_V1_PREFIX)
 def root():
     is_connected, msg = check_supabase_connection()
     return {
-        "status": "online",
+        "status": "ok",
         "service": settings.PROJECT_NAME,
         "database_mode": "SUPABASE_CONNECTED" if is_connected else "IN_MEMORY_FALLBACK",
         "database_status": msg,
@@ -62,9 +62,11 @@ def root():
         "api_endpoints": {
             "kriteria": f"{settings.API_V1_PREFIX}/kriteria",
             "alternatif": f"{settings.API_V1_PREFIX}/alternatif",
+            "template_excel": f"{settings.API_V1_PREFIX}/alternatif/template-excel",
             "ahp_default": f"{settings.API_V1_PREFIX}/spk/ahp/default-matrix",
             "topsis_results": f"{settings.API_V1_PREFIX}/spk/topsis/results",
-            "export_excel": f"{settings.API_V1_PREFIX}/spk/export/excel"
+            "export_excel": f"{settings.API_V1_PREFIX}/spk/export/excel",
+            "export_pdf": f"{settings.API_V1_PREFIX}/spk/export/pdf"
         }
     }
 
@@ -72,9 +74,9 @@ def root():
 def health_check():
     is_connected, msg = check_supabase_connection()
     return {
-        "status": "healthy",
+        "status": "ok",
         "database_mode": "SUPABASE_CONNECTED" if is_connected else "IN_MEMORY_FALLBACK",
-        "database_info": msg,
+        "database_status": msg,
         "environment": settings.APP_ENV
     }
 

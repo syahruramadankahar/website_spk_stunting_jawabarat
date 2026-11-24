@@ -1,21 +1,25 @@
 import axios from 'axios';
 
-// Penentuan API Base URL yang dinamis untuk mendukung akses multi-device (HP, Tablet, LAN, Domain)
+// Penentuan API Base URL yang dinamis untuk mendukung akses multi-device (HP, Tablet, LAN, Domain) & Deployment (Vercel)
 export function getApiBaseUrl() {
   const envUrl = import.meta.env.VITE_API_BASE_URL;
 
-  // 1. Jika di environment diset domain remote / custom (bukan localhost / 127.0.0.1)
-  if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
-    return envUrl;
+  // 1. Prioritaskan VITE_API_BASE_URL jika diset (terutama di Vercel Production: misal https://spk-backend.onrender.com)
+  // Menghapus trailing slash ganda agar rute API selalu bersih
+  if (envUrl && envUrl.trim() !== '') {
+    return envUrl.trim().replace(/\/+$/, '');
   }
 
-  // 2. Deteksi otomatis hostname dari browser (misal diakses via IP LAN: 10.30.190.5 atau 192.168.x.x)
+  // 2. Deteksi otomatis hostname dari browser untuk development multi-device LAN (HP/Tablet via IP: misal 192.168.x.x:5173 -> 192.168.x.x:8000)
   if (typeof window !== 'undefined' && window.location && window.location.hostname) {
     const host = window.location.hostname;
-    return `http://${host}:8000`;
+    if (host !== 'localhost' && host !== '127.0.0.1') {
+      return `http://${host}:8000`;
+    }
   }
 
-  return envUrl || 'http://localhost:8000';
+  // 3. Fallback default local development
+  return 'http://localhost:8000';
 }
 
 const API_BASE_URL = getApiBaseUrl();

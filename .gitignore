@@ -1,9 +1,9 @@
-# Dependencies
+# Node & Frontend Dependencies
 node_modules/
 .pnp
 .pnp.js
 
-# Python Virtual Environment & Cache
+# Python Virtual Environments & Caches
 venv/
 .venv/
 env/
@@ -13,8 +13,13 @@ __pycache__/
 *.so
 .pytest_cache/
 
-# Environment Variables
+# Environment Variables (Pastikan credentials & secrets tidak ter-commit ke git)
 .env
+.env.*
+backend/.env
+backend/.env.*
+frontend/.env
+frontend/.env.*
 .env.local
 .env.development.local
 .env.test.local
