@@ -339,8 +339,7 @@ export default function HasilPemeringkatanPage() {
           rankings={rankings}
           onSelectWilayah={handleRowClick}
           heightClass={viewMode === 'peta' ? 'h-[480px] sm:h-[560px]' : 'h-[380px] sm:h-[440px]'}
-          title="Peta Sebaran Prioritas Intervensi Stunting Jawa Tengah"
-          subtitle="Klik atau arahkan kursor ke titik kabupaten/kota untuk melihat peringkat, nilai preferensi (Vi), dan ringkasan indikator"
+          subtitle="Klik atau arahkan kursor ke titik wilayah untuk melihat peringkat, nilai preferensi (Vi), dan ringkasan indikator"
         />
       )}
 

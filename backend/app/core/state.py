@@ -292,6 +292,15 @@ class AppState:
                 raise RuntimeError(f"Gagal membaca tabel 'alternatif' dari Supabase: {e}")
         return self._alternatif
 
+    @staticmethod
+    def _parse_optional_coord(val: Any) -> Optional[float]:
+        if val is None or str(val).strip() == "":
+            return None
+        try:
+            return float(val)
+        except Exception:
+            return None
+
     def add_alternatif(self, item: Dict[str, Any]) -> Dict[str, Any]:
         sb = get_supabase_client()
         payload = {
@@ -304,19 +313,26 @@ class AppState:
             "c5": float(item.get("c5", 0.0) or 0.0),
             "c6": float(item.get("c6", 0.0) or 0.0),
         }
+        lat_val = self._parse_optional_coord(item.get("latitude"))
+        lng_val = self._parse_optional_coord(item.get("longitude"))
         extra_nilai = item.get("extra_nilai")
 
         if sb:
             try:
                 insert_payload = dict(payload)
+                if lat_val is not None:
+                    insert_payload["latitude"] = lat_val
+                if lng_val is not None:
+                    insert_payload["longitude"] = lng_val
                 if extra_nilai:
                     insert_payload["extra_nilai"] = extra_nilai
                 try:
                     res = sb.table("alternatif").insert(insert_payload).execute()
                 except Exception as col_err:
-                    # Fallback jika kolom extra_nilai belum ditambahkan di Supabase
-                    if "extra_nilai" in str(col_err):
-                        print("[SUPABASE WARNING] Kolom extra_nilai belum ada di tabel alternatif; menyimpan C1-C6 saja.", file=sys.stderr)
+                    # Fallback jika kolom opsional (extra_nilai / latitude / longitude) belum ada di Supabase
+                    err_str = str(col_err)
+                    if any(col in err_str for col in ("extra_nilai", "latitude", "longitude")):
+                        print(f"[SUPABASE WARNING] Kolom opsional belum tersedia di tabel alternatif ({err_str}); menyimpan kolom utama.", file=sys.stderr)
                         res = sb.table("alternatif").insert(payload).execute()
                     else:
                         raise
@@ -332,6 +348,8 @@ class AppState:
                 raise RuntimeError(f"Gagal menyimpan data ke Supabase: {e}")
 
         item_copy = dict(payload)
+        item_copy["latitude"] = lat_val
+        item_copy["longitude"] = lng_val
         if extra_nilai:
             item_copy["extra_nilai"] = extra_nilai
         item_copy["id"] = len(self._alternatif) + 1
@@ -341,24 +359,31 @@ class AppState:
 
     def update_alternatif(self, kode: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         sb = get_supabase_client()
-        allowed_cols = ["wilayah", "c1", "c2", "c3", "c4", "c5", "c6", "extra_nilai"]
+        allowed_cols = ["wilayah", "c1", "c2", "c3", "c4", "c5", "c6", "latitude", "longitude", "extra_nilai"]
         clean_data = {}
         for k, v in data.items():
-            if k in allowed_cols and v is not None:
-                if k == "wilayah":
-                    clean_data[k] = str(v).strip()
-                elif k == "extra_nilai":
-                    clean_data[k] = v
-                else:
-                    clean_data[k] = float(v)
+            if k in allowed_cols:
+                if k in ("latitude", "longitude"):
+                    clean_data[k] = self._parse_optional_coord(v)
+                elif v is not None:
+                    if k == "wilayah":
+                        clean_data[k] = str(v).strip()
+                    elif k == "extra_nilai":
+                        clean_data[k] = v
+                    else:
+                        clean_data[k] = float(v)
 
         if sb:
             try:
                 try:
                     res = sb.table("alternatif").update(clean_data).eq("kode", kode.upper()).execute()
                 except Exception as col_err:
-                    if "extra_nilai" in str(col_err) and "extra_nilai" in clean_data:
-                        fallback_data = {k: v for k, v in clean_data.items() if k != "extra_nilai"}
+                    err_str = str(col_err)
+                    if any(col in err_str for col in ("extra_nilai", "latitude", "longitude")):
+                        fallback_data = {
+                            k: v for k, v in clean_data.items()
+                            if k not in ("extra_nilai", "latitude", "longitude")
+                        }
                         res = sb.table("alternatif").update(fallback_data).eq("kode", kode.upper()).execute()
                     else:
                         raise
@@ -442,6 +467,8 @@ class AppState:
                         "c4": float(item.get("c4", 0.0) or 0.0),
                         "c5": float(item.get("c5", 0.0) or 0.0),
                         "c6": float(item.get("c6", 0.0) or 0.0),
+                        "latitude": self._parse_optional_coord(item.get("latitude")),
+                        "longitude": self._parse_optional_coord(item.get("longitude")),
                     }
                     if item.get("extra_nilai"):
                         row["extra_nilai"] = item["extra_nilai"]
@@ -450,8 +477,12 @@ class AppState:
                 try:
                     sb.table("alternatif").insert(rows).execute()
                 except Exception as col_err:
-                    if "extra_nilai" in str(col_err):
-                        clean_rows = [{k: v for k, v in r.items() if k != "extra_nilai"} for r in rows]
+                    err_str = str(col_err)
+                    if any(col in err_str for col in ("extra_nilai", "latitude", "longitude")):
+                        clean_rows = [
+                            {k: v for k, v in r.items() if k not in ("extra_nilai", "latitude", "longitude")}
+                            for r in rows
+                        ]
                         sb.table("alternatif").insert(clean_rows).execute()
                     else:
                         raise
@@ -767,6 +798,8 @@ class AppState:
                         c4=float(alt.get("c4", 0.0) or 0.0),
                         c5=float(alt.get("c5", 0.0) or 0.0),
                         c6=float(alt.get("c6", 0.0) or 0.0),
+                        latitude=self._parse_optional_coord(alt.get("latitude")),
+                        longitude=self._parse_optional_coord(alt.get("longitude")),
                         nilai_kriteria=nilai_map,
                         d_pos=float(row["d_pos"]),
                         d_neg=float(row["d_neg"]),

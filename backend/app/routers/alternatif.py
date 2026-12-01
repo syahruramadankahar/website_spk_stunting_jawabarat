@@ -79,7 +79,11 @@ def create_alternatif(payload: AlternatifCreate):
 @router.put("/{kode}", response_model=AlternatifResponse)
 def update_alternatif(kode: str, payload: AlternatifUpdate):
     """Memperbarui nilai indikator alternatif."""
-    update_data = {k: v for k, v in payload.dict().items() if v is not None}
+    raw_dict = payload.dict(exclude_unset=True)
+    update_data = {
+        k: v for k, v in raw_dict.items()
+        if k in ("latitude", "longitude") or v is not None
+    }
     try:
         updated = app_state.update_alternatif(kode.upper(), update_data)
         if not updated:
@@ -182,6 +186,25 @@ def extract_rows_from_sheet(sheet) -> List[Dict[str, Any]]:
         idx_wilayah = 0
         matched_cols = {f"c{k}": k for k in range(1, 7)}
 
+    # Deteksi kolom opsional Latitude & Longitude (tidak wajib ada di file Excel lama)
+    used_indices = {idx_wilayah, *matched_cols.values()}
+    idx_lat = None
+    idx_lng = None
+    for i, c in enumerate(norm_headers):
+        if i in used_indices:
+            continue
+        clean_c = c.replace("(opsional)", "").strip()
+        if idx_lat is None and any(kw in clean_c for kw in ["latitude", "lintang", "lat"]):
+            idx_lat = i
+        elif idx_lng is None and any(kw in clean_c for kw in ["longitude", "bujur", "long", "lng", "lon"]):
+            idx_lng = i
+
+    if not use_keyword_matching and len(raw_headers) >= 9:
+        if idx_lat is None:
+            idx_lat = 7
+        if idx_lng is None:
+            idx_lng = 8
+
     extracted_rows = []
     for r in rows[1:]:
         if not r or len(r) <= idx_wilayah:
@@ -203,9 +226,18 @@ def extract_rows_from_sheet(sheet) -> List[Dict[str, Any]]:
             if num is not None:
                 has_any_num = True
 
+        lat_val = clean_numeric_value(r[idx_lat]) if idx_lat is not None and idx_lat < len(r) else None
+        lng_val = clean_numeric_value(r[idx_lng]) if idx_lng is not None and idx_lng < len(r) else None
+        if lat_val is not None and not (-90.0 <= lat_val <= 90.0):
+            lat_val = None
+        if lng_val is not None and not (-180.0 <= lng_val <= 180.0):
+            lng_val = None
+
         if has_any_num:
             extracted_rows.append({
                 "wilayah": w_str,
+                "latitude": lat_val,
+                "longitude": lng_val,
                 **c_vals
             })
 
@@ -284,19 +316,27 @@ async def import_excel_dataset(request: Request):
             if w not in wilayah_dict:
                 wilayah_dict[w] = {
                     "count": {c: 0 for c in ["c1", "c2", "c3", "c4", "c5", "c6"]},
-                    "sum": {c: 0.0 for c in ["c1", "c2", "c3", "c4", "c5", "c6"]}
+                    "sum": {c: 0.0 for c in ["c1", "c2", "c3", "c4", "c5", "c6"]},
+                    "latitude": None,
+                    "longitude": None,
                 }
             for c in ["c1", "c2", "c3", "c4", "c5", "c6"]:
                 val = row.get(c)
                 if val is not None:
                     wilayah_dict[w]["sum"][c] += val
                     wilayah_dict[w]["count"][c] += 1
+            if wilayah_dict[w]["latitude"] is None and row.get("latitude") is not None:
+                wilayah_dict[w]["latitude"] = row.get("latitude")
+            if wilayah_dict[w]["longitude"] is None and row.get("longitude") is not None:
+                wilayah_dict[w]["longitude"] = row.get("longitude")
 
         new_alternatives = []
         for i, (w_name, stats) in enumerate(wilayah_dict.items()):
             new_alt = {
                 "kode": f"A{i+1:02d}",
-                "wilayah": w_name
+                "wilayah": w_name,
+                "latitude": stats["latitude"],
+                "longitude": stats["longitude"],
             }
             for c in ["c1", "c2", "c3", "c4", "c5", "c6"]:
                 cnt = stats["count"][c]

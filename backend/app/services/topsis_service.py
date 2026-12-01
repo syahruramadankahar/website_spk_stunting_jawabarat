@@ -214,6 +214,8 @@ def hitung_topsis(
             "c4": float(data_list[i].get("c4", 0.0) or 0.0),
             "c5": float(data_list[i].get("c5", 0.0) or 0.0),
             "c6": float(data_list[i].get("c6", 0.0) or 0.0),
+            "latitude": float(data_list[i]["latitude"]) if data_list[i].get("latitude") is not None else None,
+            "longitude": float(data_list[i]["longitude"]) if data_list[i].get("longitude") is not None else None,
             "nilai_kriteria": nilai_map,
             "d_pos": float(D_pos[i]),
             "d_neg": float(D_neg[i]),

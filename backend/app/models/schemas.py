@@ -43,6 +43,8 @@ class AlternatifBase(BaseModel):
     c4: float = Field(default=0.0, description="TTD Ibu Hamil (%) [Cost]")
     c5: float = Field(default=0.0, description="Akses Sanitasi Layak (%) [Cost]")
     c6: float = Field(default=0.0, description="Akses Air Minum Layak (%) [Cost]")
+    latitude: Optional[float] = Field(default=None, description="Koordinat Lintang (Opsional, -90 s.d. 90)")
+    longitude: Optional[float] = Field(default=None, description="Koordinat Bujur (Opsional, -180 s.d. 180)")
     extra_nilai: Optional[Dict[str, float]] = Field(default=None, description="Nilai kriteria tambahan (C7+)")
 
 class AlternatifCreate(AlternatifBase):
@@ -57,6 +59,8 @@ class AlternatifUpdate(BaseModel):
     c4: Optional[float] = None
     c5: Optional[float] = None
     c6: Optional[float] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     extra_nilai: Optional[Dict[str, float]] = None
 
 class AlternatifResponse(AlternatifBase):
@@ -110,6 +114,8 @@ class TopsisRankingItem(BaseModel):
     c4: float = 0.0
     c5: float = 0.0
     c6: float = 0.0
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     nilai_kriteria: Dict[str, float] = Field(default_factory=dict)
     d_pos: float
     d_neg: float

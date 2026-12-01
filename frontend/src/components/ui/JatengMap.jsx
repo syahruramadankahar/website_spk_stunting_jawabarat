@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
-import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet';
+import React, { useEffect, useMemo, useState } from 'react';
+import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet';
+import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MapPin, Info, Eye } from 'lucide-react';
 
-// Kamus koordinat akurat (lat, lng) untuk 35 Kabupaten/Kota di Provinsi Jawa Tengah
+// Kamus koordinat fallback (lat, lng) untuk 35 Kabupaten/Kota di Provinsi Jawa Tengah
 export const JATENG_COORDINATES = {
   'kabupaten banjarnegara': [-7.3965, 109.6956],
   'kabupaten banyumas': [-7.4243, 109.2391],
@@ -42,11 +43,11 @@ export const JATENG_COORDINATES = {
   'kota tegal': [-6.8694, 109.1402],
 };
 
-// Pencocokan nama wilayah fleksibel & case-insensitive
+// Pencocokan nama wilayah fleksibel & case-insensitive (untuk kamus fallback Jateng)
 export function resolveWilayahCoordinates(wilayahName) {
   if (!wilayahName || typeof wilayahName !== 'string') return null;
 
-  let normalized = wilayahName
+  const normalized = wilayahName
     .toLowerCase()
     .trim()
     .replace(/\s+/g, ' ')
@@ -64,7 +65,6 @@ export function resolveWilayahCoordinates(wilayahName) {
     return JATENG_COORDINATES[normalized];
   }
 
-  // Fallback untuk variasi penulisan seperti "Kota Solo" -> "kota surakarta", atau "Banjarnegara" tanpa prefix
   const withoutPrefix = normalized.replace(/^(kabupaten|kota)\s+/, '');
   if (!normalized.startsWith('kabupaten ') && !normalized.startsWith('kota ')) {
     if (JATENG_COORDINATES[`kabupaten ${withoutPrefix}`]) {
@@ -75,7 +75,6 @@ export function resolveWilayahCoordinates(wilayahName) {
     }
   }
 
-  // Pencocokan parsial aman jika prefix sesuai
   const keys = Object.keys(JATENG_COORDINATES);
   const partialMatch = keys.find((key) => {
     if (normalized.startsWith('kota ') && !key.startsWith('kota ')) return false;
@@ -84,6 +83,46 @@ export function resolveWilayahCoordinates(wilayahName) {
   });
 
   return partialMatch ? JATENG_COORDINATES[partialMatch] : null;
+}
+
+// Validasi koordinat angka real (-90 <= lat <= 90, -180 <= lng <= 180)
+function parseValidCoords(item) {
+  if (
+    item?.latitude === null ||
+    item?.latitude === undefined ||
+    item?.latitude === '' ||
+    item?.longitude === null ||
+    item?.longitude === undefined ||
+    item?.longitude === ''
+  ) {
+    return null;
+  }
+  const lat = Number(item.latitude);
+  const lng = Number(item.longitude);
+  if (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180
+  ) {
+    return [lat, lng];
+  }
+  return null;
+}
+
+// Prioritas sumber koordinat: (1) DB latitude/longitude -> (2) Fallback 35 Jateng -> (3) null
+export function resolveItemCoordinates(item) {
+  const dbCoords = parseValidCoords(item);
+  if (dbCoords) {
+    return { coords: dbCoords, source: 'database' };
+  }
+  const fallbackCoords = resolveWilayahCoordinates(item?.wilayah);
+  if (fallbackCoords) {
+    return { coords: fallbackCoords, source: 'fallback' };
+  }
+  return { coords: null, source: null };
 }
 
 export function getStatusMeta(item) {
@@ -126,39 +165,89 @@ export function getStatusMeta(item) {
   };
 }
 
+// Helper Auto-Fit Kamera setiap kali titik yang tampil berubah
+function MapAutoFitController({ markers }) {
+  const map = useMap();
+
+  const boundsSignature = useMemo(
+    () =>
+      markers
+        .map((m) => `${m.coords[0].toFixed(5)},${m.coords[1].toFixed(5)}`)
+        .join('|'),
+    [markers]
+  );
+
+  useEffect(() => {
+    if (!map) return;
+
+    if (markers.length >= 2) {
+      const bounds = L.latLngBounds(markers.map((m) => m.coords));
+      map.fitBounds(bounds, { padding: [40, 40], maxZoom: 12, animate: true });
+    } else if (markers.length === 1) {
+      map.setView(markers[0].coords, 10, { animate: true });
+    } else {
+      // 0 titik memiliki koordinat: arahkan ke tampilan default Indonesia
+      map.setView([-2.5, 118.0], 5, { animate: true });
+    }
+  }, [map, boundsSignature, markers.length]);
+
+  return null;
+}
+
 export default function JatengMap({
   rankings = [],
   onSelectWilayah = null,
   heightClass = 'h-[400px] sm:h-[460px]',
-  title = 'Peta Sebaran Titik Buta Intervensi Stunting Jawa Tengah',
-  subtitle = 'Visualisasi spasial 35 Kabupaten/Kota berdasarkan klasifikasi skor preferensi TOPSIS (Vi)',
+  title,
+  subtitle,
 }) {
   const [statusFilter, setStatusFilter] = useState('semua'); // 'semua' | 'kritis' | 'sedang' | 'terkendali'
 
-  const { mappedItems, unmappedNames, counts } = useMemo(() => {
+  const { mappedItems, missingCoordsCount, counts, hasExternalRegions } = useMemo(() => {
     const mapped = [];
-    const unmapped = [];
+    let missingCount = 0;
     const tally = { semua: 0, kritis: 0, sedang: 0, terkendali: 0 };
+    let externalDetected = false;
 
     for (const item of rankings) {
-      const coords = resolveWilayahCoordinates(item.wilayah);
+      const { coords } = resolveItemCoordinates(item);
       const status = getStatusMeta(item);
       if (!coords) {
-        if (item.wilayah) unmapped.push(item.wilayah);
+        missingCount += 1;
         continue;
+      }
+      // Deteksi titik di luar rentang geografis Jawa Tengah (lat -8.3 s.d. -6.2, lng 108.4 s.d. 111.8)
+      const [lat, lng] = coords;
+      if (lat < -8.3 || lat > -6.2 || lng < 108.4 || lng > 111.8) {
+        externalDetected = true;
       }
       tally.semua += 1;
       tally[status.key] += 1;
       mapped.push({ item, coords, status });
     }
 
-    return { mappedItems: mapped, unmappedNames: unmapped, counts: tally };
+    return {
+      mappedItems: mapped,
+      missingCoordsCount: missingCount,
+      counts: tally,
+      hasExternalRegions: externalDetected,
+    };
   }, [rankings]);
 
   const visibleMarkers = useMemo(() => {
     if (statusFilter === 'semua') return mappedItems;
     return mappedItems.filter((m) => m.status.key === statusFilter);
   }, [mappedItems, statusFilter]);
+
+  const adaptiveTitle =
+    title ||
+    (hasExternalRegions
+      ? 'Peta Sebaran Titik Buta Intervensi Stunting (Lintas Wilayah)'
+      : 'Peta Sebaran Titik Buta Intervensi Stunting Jawa Tengah');
+
+  const adaptiveSubtitle =
+    subtitle ||
+    `Visualisasi spasial ${counts.semua} wilayah terpetakan berdasarkan klasifikasi skor preferensi TOPSIS (Vi)`;
 
   const filterButtons = [
     { id: 'semua', label: 'Semua', count: counts.semua, dot: 'bg-[#1E40AF]' },
@@ -177,9 +266,9 @@ export default function JatengMap({
           </div>
           <div>
             <h3 className="text-base sm:text-lg font-bold text-[#0F172A] leading-tight">
-              {title}
+              {adaptiveTitle}
             </h3>
-            <p className="text-xs text-[#64748B] mt-0.5">{subtitle}</p>
+            <p className="text-xs text-[#64748B] mt-0.5">{adaptiveSubtitle}</p>
           </div>
         </div>
 
@@ -222,18 +311,23 @@ export default function JatengMap({
       {/* Container Peta Leaflet dengan Isolasi Stacking Context */}
       <div className={`relative z-0 isolate w-full ${heightClass} rounded-2xl overflow-hidden border border-[#CBD5E1] bg-[#F8FAFC]`}>
         <MapContainer
-          center={[-7.150975, 110.140259]}
-          zoom={8}
-          minZoom={7}
-          maxZoom={13}
+          center={[-2.5, 118.0]}
+          zoom={5}
+          minZoom={2}
+          maxZoom={16}
           scrollWheelZoom={false}
           className="w-full h-full z-0"
           style={{ width: '100%', height: '100%' }}
         >
           <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-            url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
+            attribution="Tiles &copy; Esri"
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
           />
+          <TileLayer
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+          />
+
+          <MapAutoFitController markers={visibleMarkers} />
 
           {visibleMarkers.map(({ item, coords, status }) => {
             const c1Val = item.nilai_kriteria?.C1 ?? item.c1 ?? 0;
@@ -362,11 +456,11 @@ export default function JatengMap({
         </span>
       </div>
 
-      {unmappedNames.length > 0 && (
+      {missingCoordsCount > 0 && (
         <div className="flex items-center gap-2 bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] rounded-xl px-3.5 py-2 text-[11px]">
           <Info className="w-4 h-4 text-[#D97706] shrink-0" />
           <span>
-            Catatan: {unmappedNames.length} wilayah kustom tanpa koordinat bawaan ({unmappedNames.join(', ')}) dilewati pada tampilan peta.
+            Catatan: <b>{missingCoordsCount}</b> wilayah belum memiliki koordinat spasial sehingga tidak ditampilkan di peta, namun tetap masuk dalam perhitungan AHP-TOPSIS.
           </span>
         </div>
       )}

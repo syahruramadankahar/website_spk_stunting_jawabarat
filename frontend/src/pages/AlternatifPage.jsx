@@ -15,6 +15,8 @@ import {
   ChevronRight,
   Download,
   ArrowRight,
+  MapPin,
+  LocateFixed,
 } from 'lucide-react';
 import { alternatifApi } from '../services/api';
 import { useToast } from '../components/ui/ToastProvider';
@@ -43,6 +45,8 @@ export default function AlternatifPage({ setActiveMenu = () => {} }) {
   // Modal State
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
+  const [geocoding, setGeocoding] = useState(false);
+  const [geocodeHint, setGeocodeHint] = useState(null);
   const [formData, setFormData] = useState({
     kode: '',
     wilayah: '',
@@ -52,6 +56,8 @@ export default function AlternatifPage({ setActiveMenu = () => {} }) {
     c4: 0,
     c5: 0,
     c6: 0,
+    latitude: '',
+    longitude: '',
   });
 
   // Confirm Modal States
@@ -194,6 +200,7 @@ export default function AlternatifPage({ setActiveMenu = () => {} }) {
   };
 
   const handleOpenModal = (item = null) => {
+    setGeocodeHint(null);
     if (item) {
       setEditingItem(item);
       setFormData({
@@ -205,6 +212,8 @@ export default function AlternatifPage({ setActiveMenu = () => {} }) {
         c4: item.c4,
         c5: item.c5,
         c6: item.c6,
+        latitude: item.latitude !== null && item.latitude !== undefined ? String(item.latitude) : '',
+        longitude: item.longitude !== null && item.longitude !== undefined ? String(item.longitude) : '',
       });
     } else {
       setEditingItem(null);
@@ -217,13 +226,114 @@ export default function AlternatifPage({ setActiveMenu = () => {} }) {
         c4: 85.0,
         c5: 88.0,
         c6: 92.0,
+        latitude: '',
+        longitude: '',
       });
     }
     setModalOpen(true);
   };
 
+  const handleAutoGeocode = async () => {
+    const namaWilayah = String(formData.wilayah || '').trim();
+    if (!namaWilayah) {
+      setGeocodeHint({
+        type: 'warning',
+        text: 'Isi terlebih dahulu Nama Wilayah / Daerah sebelum mencari koordinat.',
+      });
+      addToast({
+        type: 'peringatan',
+        title: 'Nama Wilayah Kosong',
+        message: 'Masukkan nama wilayah terlebih dahulu untuk mencari koordinat otomatis.',
+      });
+      return;
+    }
+
+    try {
+      setGeocoding(true);
+      setGeocodeHint(null);
+      const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(namaWilayah)}`;
+      const response = await fetch(url, {
+        headers: {
+          Accept: 'application/json',
+        },
+      });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const data = await response.json();
+
+      if (Array.isArray(data) && data.length > 0 && data[0].lat && data[0].lon) {
+        const lat = parseFloat(data[0].lat).toFixed(6);
+        const lon = parseFloat(data[0].lon).toFixed(6);
+        setFormData((prev) => ({
+          ...prev,
+          latitude: lat,
+          longitude: lon,
+        }));
+        setGeocodeHint({
+          type: 'sukses',
+          text: `Koordinat ditemukan (${lat}, ${lon}) — ${data[0].display_name}`,
+        });
+        addToast({
+          type: 'sukses',
+          title: 'Koordinat Ditemukan',
+          message: `Lokasi "${namaWilayah}" berhasil dipetakan (${lat}, ${lon}).`,
+        });
+      } else {
+        setGeocodeHint({
+          type: 'warning',
+          text: `Koordinat untuk "${namaWilayah}" tidak ditemukan otomatis. Anda dapat mengisinya secara manual atau membiarkannya kosong.`,
+        });
+        addToast({
+          type: 'peringatan',
+          title: 'Koordinat Tidak Ditemukan',
+          message: 'Silakan isi Latitude & Longitude secara manual atau biarkan kosong.',
+        });
+      }
+    } catch (err) {
+      console.error('Nominatim geocode error:', err);
+      setGeocodeHint({
+        type: 'warning',
+        text: 'Gagal terhubung ke layanan Nominatim. Silakan isi koordinat manual atau biarkan kosong.',
+      });
+      addToast({
+        type: 'peringatan',
+        title: 'Pencarian Koordinat Gagal',
+        message: 'Layanan geocoding tidak dapat dijangkau. Anda tetap dapat menyimpan wilayah tanpa koordinat.',
+      });
+    } finally {
+      setGeocoding(false);
+    }
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
+    const parsedLat =
+      formData.latitude !== '' && formData.latitude !== null && formData.latitude !== undefined
+        ? parseFloat(formData.latitude)
+        : null;
+    const parsedLng =
+      formData.longitude !== '' && formData.longitude !== null && formData.longitude !== undefined
+        ? parseFloat(formData.longitude)
+        : null;
+
+    if (parsedLat !== null && (isNaN(parsedLat) || parsedLat < -90 || parsedLat > 90)) {
+      addToast({
+        type: 'error',
+        title: 'Koordinat Tidak Valid',
+        message: 'Nilai Latitude harus berada di antara -90 dan 90.',
+      });
+      return;
+    }
+    if (parsedLng !== null && (isNaN(parsedLng) || parsedLng < -180 || parsedLng > 180)) {
+      addToast({
+        type: 'error',
+        title: 'Koordinat Tidak Valid',
+        message: 'Nilai Longitude harus berada di antara -180 dan 180.',
+      });
+      return;
+    }
+
     try {
       setSaving(true);
       await withLoading(
@@ -237,6 +347,8 @@ export default function AlternatifPage({ setActiveMenu = () => {} }) {
               c4: parseFloat(formData.c4),
               c5: parseFloat(formData.c5),
               c6: parseFloat(formData.c6),
+              latitude: parsedLat,
+              longitude: parsedLng,
             });
           } else {
             await alternatifApi.create({
@@ -248,6 +360,8 @@ export default function AlternatifPage({ setActiveMenu = () => {} }) {
               c4: parseFloat(formData.c4),
               c5: parseFloat(formData.c5),
               c6: parseFloat(formData.c6),
+              latitude: parsedLat,
+              longitude: parsedLng,
             });
           }
         },
@@ -641,16 +755,91 @@ export default function AlternatifPage({ setActiveMenu = () => {} }) {
                   />
                 </div>
                 <div className="col-span-2">
-                  <label className="block text-xs font-bold text-[#475569] mb-1">Nama Kabupaten/Kota</label>
+                  <label className="block text-xs font-bold text-[#475569] mb-1">Nama Wilayah / Daerah</label>
                   <input
                     type="text"
                     required
                     value={formData.wilayah}
                     onChange={(e) => setFormData({ ...formData, wilayah: e.target.value })}
-                    placeholder="Misal: Kabupaten Banyumas"
+                    placeholder="Misal: Kabupaten Banyumas / Kota Makassar"
                     className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#1E40AF] text-[#0F172A]"
                   />
                 </div>
+              </div>
+
+              {/* Bagian Koordinat Peta Spasial (Opsional & Auto-Geocode Nominatim) */}
+              <div className="border-t border-[#F1F5F9] pt-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#1E40AF]" />
+                    <p className="text-xs font-bold text-[#1E40AF]">
+                      Koordinat Peta Spasial (Opsional):
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAutoGeocode}
+                    disabled={geocoding || saving}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1E40AF] text-[11px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {geocoding ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Mencari...</span>
+                      </>
+                    ) : (
+                      <>
+                        <LocateFixed className="w-3.5 h-3.5" />
+                        <span>Cari Koordinat Otomatis</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-[#475569] mb-1">Latitude</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="-90"
+                      max="90"
+                      value={formData.latitude}
+                      onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
+                      placeholder="-7.1509"
+                      className="w-full px-3 py-1.5 font-mono border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#1E40AF] text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-[#475569] mb-1">Longitude</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="-180"
+                      max="180"
+                      value={formData.longitude}
+                      onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
+                      placeholder="110.1402"
+                      className="w-full px-3 py-1.5 font-mono border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#1E40AF] text-[#0F172A]"
+                    />
+                  </div>
+                </div>
+
+                {geocodeHint ? (
+                  <p
+                    className={`mt-2 text-[11px] leading-snug px-2.5 py-1.5 rounded-lg border ${
+                      geocodeHint.type === 'sukses'
+                        ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                        : 'bg-[#FFFBEB] border-[#FDE68A] text-[#92400E]'
+                    }`}
+                  >
+                    {geocodeHint.text}
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-[11px] text-[#64748B]">
+                    Biarkan kosong untuk memakai koordinat bawaan 35 Kab/Kota Jateng, atau klik <b>Cari Koordinat Otomatis</b> untuk wilayah Indonesia/dunia lainnya.
+                  </p>
+                )}
               </div>
 
               <div className="border-t border-[#F1F5F9] pt-3">

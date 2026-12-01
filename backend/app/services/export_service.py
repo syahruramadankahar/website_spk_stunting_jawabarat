@@ -384,6 +384,8 @@ def generate_template_excel(kriteria_list: Optional[List[Dict[str, Any]]] = None
         tipe = "Benefit" if atribut.lower() == "benefit" else "Cost"
         headers.append(f"{display_name}\n({tipe})")
 
+    headers.extend(["Latitude (Opsional)", "Longitude (Opsional)"])
+
     # Baris header 38pt agar teks multi-line wrap_text terlihat penuh & rapi
     ws1.row_dimensions[1].height = 38
 
@@ -394,11 +396,11 @@ def generate_template_excel(kriteria_list: Optional[List[Dict[str, Any]]] = None
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cell.border = thin_border
 
-    # 3 Baris Contoh Data Realistis (Jawa Tengah)
+    # 3 Baris Contoh Data Realistis (Jawa Tengah) beserta contoh koordinat opsional
     example_data = [
-        ["Kabupaten Brebes", 25.03, 72.18, 92.60, 50.77, 89.98, 91.43],
-        ["Kabupaten Temanggung", 25.45, 70.25, 87.25, 80.35, 86.55, 95.41],
-        ["Kota Semarang", 14.65, 79.28, 96.75, 97.56, 98.98, 99.38]
+        ["Kabupaten Brebes", 25.03, 72.18, 92.60, 50.77, 89.98, 91.43, -6.8731, 109.0422],
+        ["Kabupaten Temanggung", 25.45, 70.25, 87.25, 80.35, 86.55, 95.41, -7.3164, 110.1753],
+        ["Kota Semarang", 14.65, 79.28, 96.75, 97.56, 98.98, 99.38, -6.9932, 110.4203]
     ]
 
     for r_idx, row_vals in enumerate(example_data, start=2):
@@ -409,14 +411,19 @@ def generate_template_excel(kriteria_list: Optional[List[Dict[str, Any]]] = None
             cell.border = thin_border
             if c_idx == 1:
                 cell.alignment = Alignment(horizontal="left", vertical="center")
+            elif c_idx >= 8:
+                cell.alignment = Alignment(horizontal="right", vertical="center")
+                cell.number_format = "0.0000"
             else:
                 cell.alignment = Alignment(horizontal="right", vertical="center")
                 cell.number_format = "#,##0.00"
 
-    # Lebar Kolom: Wilayah 28, Seluruh Kriteria 26 agar tidak terpotong
+    # Lebar Kolom: Wilayah 28, Kriteria 26, Koordinat 22 agar tidak terpotong
     ws1.column_dimensions["A"].width = 28
     for col_letter in ["B", "C", "D", "E", "F", "G"]:
         ws1.column_dimensions[col_letter].width = 26
+    for col_letter in ["H", "I"]:
+        ws1.column_dimensions[col_letter].width = 22
 
     # =========================================================================
     # SHEET 2: Panduan_Pengisian
@@ -473,7 +480,8 @@ def generate_template_excel(kriteria_list: Optional[List[Dict[str, Any]]] = None
         "2. Format Angka: Masukkan nilai persentase secara numerik (misal: 25.03 bukan 25.03%). Jangan menambahkan simbol % pada sel.",
         "3. Tanda Desimal: Sistem mendukung tanda titik (.) maupun koma (,) untuk pecahan desimal.",
         "4. Dukungan Multi-Sheet Tahunan: Fitur import mendukung file dengan 1 sheet maupun multi-sheet (misal sheet '2021', '2022', '2023', '2024') di mana sistem akan otomatis menghitung rata-rata capaiannya.",
-        "5. Sheet Panduan ini otomatis diabaikan oleh sistem saat file diimpor kembali, sehingga Anda dapat langsung menyimpan data di sheet 'Data_Alternatif'."
+        "5. Koordinat Peta (Opsional): Kolom 'Latitude (Opsional)' dan 'Longitude (Opsional)' dapat diisi untuk wilayah di mana saja (contoh: -6.9932 dan 110.4203), atau dikosongkan jika belum tersedia.",
+        "6. Sheet Panduan ini otomatis diabaikan oleh sistem saat file diimpor kembali, sehingga Anda dapat langsung menyimpan data di sheet 'Data_Alternatif'."
     ]
 
     for idx, rule_text in enumerate(rules, start=start_rules + 1):
