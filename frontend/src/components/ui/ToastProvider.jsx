@@ -23,6 +23,26 @@ export function ToastProvider({ children }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const showToast = useCallback(
+    (message, type = 'info', title) => {
+      const defaultTitles = {
+        sukses: 'Berhasil',
+        success: 'Berhasil',
+        error: 'Terjadi Kesalahan',
+        warning: 'Peringatan',
+        peringatan: 'Peringatan',
+        info: 'Informasi',
+      };
+      const normalized = String(type || 'info').toLowerCase();
+      addToast({
+        type: normalized,
+        title: title || defaultTitles[normalized] || 'Informasi',
+        message,
+      });
+    },
+    [addToast]
+  );
+
   const toastIcons = {
     sukses: CheckCircle2,
     success: CheckCircle2,
@@ -72,7 +92,7 @@ export function ToastProvider({ children }) {
   };
 
   return (
-    <ToastContext.Provider value={{ addToast, removeToast }}>
+    <ToastContext.Provider value={{ addToast, removeToast, showToast }}>
       {children}
       {/* Toast Container Top Right */}
       <div className="fixed top-5 right-5 z-[9999] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">

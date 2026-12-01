@@ -128,7 +128,7 @@ export default function Sidebar({
       {/* 2. Mobile Backdrop (Layar < lg) */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 bg-slate-900/60 z-50 lg:hidden transition-opacity duration-300"
+          className="fixed inset-0 bg-slate-900/60 z-[1100] lg:hidden transition-opacity duration-300"
           onClick={() => setMobileOpen(false)}
           aria-hidden="true"
         />
@@ -136,7 +136,7 @@ export default function Sidebar({
 
       {/* 3. Mobile Slide-Over Drawer (Layar < lg) */}
       <div
-        className={`fixed inset-y-0 left-0 w-[288px] max-w-[85vw] bg-white z-50 shadow-2xl p-5 flex flex-col justify-between overflow-y-auto transform transition-transform duration-300 ease-in-out lg:hidden ${
+        className={`fixed inset-y-0 left-0 w-[288px] max-w-[85vw] bg-white z-[1110] shadow-2xl p-5 flex flex-col justify-between overflow-y-auto transform transition-transform duration-300 ease-in-out lg:hidden ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >

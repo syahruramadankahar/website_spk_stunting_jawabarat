@@ -44,7 +44,7 @@ export default function WilayahDetailModal({
   const isSedang = wilayahData.vi >= 0.333 && wilayahData.vi < 0.667;
 
   return (
-    <div className="fixed inset-0 z-[999] flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
+    <div className="fixed inset-0 z-[1150] flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
       <div className="bg-white rounded-2xl border border-[#CBD5E1] shadow-2xl w-[94vw] sm:w-full max-w-2xl p-4 sm:p-6 max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
         {/* Header Modal */}
         <div className="flex justify-between items-start pb-4 border-b border-[#F1F5F9]">

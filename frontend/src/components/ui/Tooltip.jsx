@@ -12,9 +12,9 @@ export const SPK_TERMS = {
   vi: 'Nilai Preferensi TOPSIS: Vi = D- / (D+ + D-). Rentang 0 s/d 1. Semakin mendekati 1, semakin mendesak prioritas titik buta intervensinya.',
 };
 
-export default function Tooltip({ text, term, children, showIcon = false }) {
+export default function Tooltip({ text, content: contentProp, term, children, showIcon = false }) {
   const [visible, setVisible] = useState(false);
-  const content = text || (term && SPK_TERMS[term.toLowerCase()]) || '';
+  const content = text || contentProp || (term && SPK_TERMS[term.toLowerCase()]) || '';
 
   if (!content) return children || null;
 

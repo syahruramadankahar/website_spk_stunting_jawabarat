@@ -74,7 +74,7 @@ export function useLoading() {
 export default function LoadingOverlay({ title, subtitle }) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 select-none animate-in fade-in duration-150"
+      className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-900/35 select-none animate-in fade-in duration-150"
       role="status"
       aria-live="polite"
     >

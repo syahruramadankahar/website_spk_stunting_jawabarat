@@ -11,6 +11,9 @@ import {
   Loader2,
   Eye,
   Info,
+  MapPin,
+  Table2,
+  LayoutGrid,
 } from 'lucide-react';
 import { spkApi } from '../services/api';
 import StatusBadge from '../components/ui/StatusBadge';
@@ -19,6 +22,7 @@ import { useLoading } from '../components/ui/LoadingOverlay';
 import Tooltip from '../components/ui/Tooltip';
 import { SkeletonCard, SkeletonTable } from '../components/ui/Skeleton';
 import WilayahDetailModal from '../components/ui/WilayahDetailModal';
+import JatengMap from '../components/ui/JatengMap';
 
 // Helper deteksi indikator intervensi (Cost) terendah
 function getBlindSpotIndicators(item) {
@@ -50,6 +54,9 @@ export default function HasilPemeringkatanPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
+  // State untuk tab tampilan ('semua' | 'peta' | 'tabel')
+  const [viewMode, setViewMode] = useState('semua');
+
   // State untuk modal audit capaian detail wilayah
   const [selectedWilayah, setSelectedWilayah] = useState(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
@@ -61,8 +68,15 @@ export default function HasilPemeringkatanPage() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const res = await spkApi.getTopsisResults();
-      setTopsisData(res);
+      await withLoading(
+        async () => {
+          const res = await spkApi.getTopsisResults();
+          setTopsisData(res);
+        },
+        'Memuat Hasil Pemeringkatan...',
+        'Sinkronisasi Skor TOPSIS & Peta Jawa Tengah',
+        400
+      );
     } catch (err) {
       console.error('Error load topsis results:', err);
       showToast('Gagal memuat data hasil pemeringkatan', 'error');
@@ -279,7 +293,59 @@ export default function HasilPemeringkatanPage() {
         </section>
       )}
 
+      {/* Tab Navigasi Tampilan: Peta Sebaran Prioritas & Tabel */}
+      <div className="bg-white border border-[#CBD5E1] rounded-2xl p-1.5 flex flex-wrap items-center gap-1.5 shadow-sm self-start">
+        <button
+          type="button"
+          onClick={() => setViewMode('semua')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+            viewMode === 'semua'
+              ? 'bg-[#1E40AF] text-white shadow-sm'
+              : 'text-[#475569] hover:bg-slate-100 hover:text-[#0F172A]'
+          }`}
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+          <span>Peta &amp; Tabel Peringkat</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('peta')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+            viewMode === 'peta'
+              ? 'bg-[#1E40AF] text-white shadow-sm'
+              : 'text-[#475569] hover:bg-slate-100 hover:text-[#0F172A]'
+          }`}
+        >
+          <MapPin className="w-3.5 h-3.5" />
+          <span>Peta Sebaran Prioritas</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('tabel')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+            viewMode === 'tabel'
+              ? 'bg-[#1E40AF] text-white shadow-sm'
+              : 'text-[#475569] hover:bg-slate-100 hover:text-[#0F172A]'
+          }`}
+        >
+          <Table2 className="w-3.5 h-3.5" />
+          <span>Daftar Peringkat Lengkap</span>
+        </button>
+      </div>
+
+      {/* Peta Sebaran Prioritas Jawa Tengah */}
+      {!loading && (viewMode === 'semua' || viewMode === 'peta') && (
+        <JatengMap
+          rankings={rankings}
+          onSelectWilayah={handleRowClick}
+          heightClass={viewMode === 'peta' ? 'h-[480px] sm:h-[560px]' : 'h-[380px] sm:h-[440px]'}
+          title="Peta Sebaran Prioritas Intervensi Stunting Jawa Tengah"
+          subtitle="Klik atau arahkan kursor ke titik kabupaten/kota untuk melihat peringkat, nilai preferensi (Vi), dan ringkasan indikator"
+        />
+      )}
+
       {/* Main Final Ranking Table Card */}
+      {(viewMode === 'semua' || viewMode === 'tabel') && (
       <section className="bg-white border border-[#CBD5E1] rounded-2xl p-6 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
         {/* Table Toolbar */}
         <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 pb-4 border-b border-[#F1F5F9]">
@@ -525,6 +591,7 @@ export default function HasilPemeringkatanPage() {
           </div>
         </div>
       </section>
+      )}
 
       {/* Modal Detail Wilayah vs Rata-rata Jawa Tengah */}
       <WilayahDetailModal

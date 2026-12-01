@@ -35,8 +35,8 @@ export default function App() {
               {/* Konten Halaman Aktif */}
               <div className="flex-1 min-w-0">
                 {activeMenu === 'dashboard' && <DashboardPage setActiveMenu={setActiveMenu} />}
-                {activeMenu === 'kriteria' && <KriteriaPage />}
-                {activeMenu === 'alternatif' && <AlternatifPage />}
+                {activeMenu === 'kriteria' && <KriteriaPage setActiveMenu={setActiveMenu} />}
+                {activeMenu === 'alternatif' && <AlternatifPage setActiveMenu={setActiveMenu} />}
                 {activeMenu === 'ahp' && <AhpPage setActiveMenu={setActiveMenu} />}
                 {activeMenu === 'topsis' && <TopsisPage setActiveMenu={setActiveMenu} />}
                 {activeMenu === 'hasil' && <HasilPemeringkatanPage />}

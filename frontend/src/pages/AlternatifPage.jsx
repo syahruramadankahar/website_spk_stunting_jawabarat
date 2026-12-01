@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ArrowRight,
 } from 'lucide-react';
 import { alternatifApi } from '../services/api';
 import { useToast } from '../components/ui/ToastProvider';
@@ -22,7 +23,7 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import { SkeletonTable } from '../components/ui/Skeleton';
 import Tooltip from '../components/ui/Tooltip';
 
-export default function AlternatifPage() {
+export default function AlternatifPage({ setActiveMenu = () => {} }) {
   const { addToast } = useToast();
   const { withLoading } = useLoading();
   const [alternatifList, setAlternatifList] = useState([]);
@@ -31,6 +32,7 @@ export default function AlternatifPage() {
   const [deleting, setDeleting] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
@@ -86,10 +88,12 @@ export default function AlternatifPage() {
 
   const handleDownloadTemplate = async () => {
     try {
+      setDownloadingTemplate(true);
       await withLoading(
         () => alternatifApi.downloadTemplate(),
         'Menyiapkan Template Excel...',
-        'Format Data Alternatif 6 Kriteria'
+        'Format Data Alternatif 6 Kriteria',
+        450
       );
       addToast({
         type: 'sukses',
@@ -102,6 +106,8 @@ export default function AlternatifPage() {
         title: 'Gagal Mengunduh Template',
         message: err.message || 'Terjadi kesalahan saat mengunduh template.',
       });
+    } finally {
+      setDownloadingTemplate(false);
     }
   };
 
@@ -362,11 +368,17 @@ export default function AlternatifPage() {
           </button>
 
           <button
+            type="button"
             onClick={handleDownloadTemplate}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl border border-[#CBD5E1] bg-white text-[#1E40AF] hover:bg-[#EFF6FF] text-xs font-bold transition-all shadow-sm cursor-pointer"
+            disabled={downloadingTemplate}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl border border-[#CBD5E1] bg-white text-[#1E40AF] hover:bg-[#EFF6FF] text-xs font-bold transition-all shadow-sm disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
           >
-            <Download className="w-4 h-4 text-[#1E40AF]" />
-            <span>Unduh Template (.xlsx)</span>
+            {downloadingTemplate ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#1E40AF]" />
+            ) : (
+              <Download className="w-4 h-4 text-[#1E40AF]" />
+            )}
+            <span>{downloadingTemplate ? 'Mengunduh...' : 'Unduh Template (.xlsx)'}</span>
           </button>
 
           <button
@@ -580,9 +592,29 @@ export default function AlternatifPage() {
         </div>
       )}
 
+      {/* Guided Next Step Navigation */}
+      <div className="bg-white border border-[#CBD5E1] rounded-2xl p-4 sm:p-5 flex flex-wrap justify-between items-center gap-3 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#1E40AF]">
+            LANGKAH SELANJUTNYA (ALUR 3 DARI 4)
+          </p>
+          <p className="text-xs text-[#475569] mt-0.5">
+            Setelah data wilayah dan nilai indikator lengkap, lanjutkan ke pembobotan kriteria dan uji konsistensi AHP.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setActiveMenu('ahp')}
+          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white text-xs font-bold transition-all shadow-sm cursor-pointer ml-auto"
+        >
+          <span>Lanjut ke Pembobotan AHP</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      </div>
+
       {/* Modal Tambah / Edit Alternatif */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
+        <div className="fixed inset-0 z-[1150] flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
           <div className="bg-white rounded-2xl border border-[#CBD5E1] shadow-xl w-[94vw] sm:w-full max-w-lg p-5 sm:p-6 max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
             <div className="flex justify-between items-center pb-3 border-b border-[#F1F5F9]">
               <h3 className="text-base font-bold text-[#0F172A]">
@@ -724,6 +756,7 @@ export default function AlternatifPage() {
         title="Hapus Entitas Alternatif"
         message={`Apakah Anda yakin ingin menghapus data ${deleteTarget?.wilayah} (${deleteTarget?.kode})? Tindakan ini akan menghapus data dari Supabase.`}
         confirmText="Hapus Wilayah"
+        loadingText="Menghapus..."
         confirmType="danger"
         loading={deleting}
         onConfirm={handleConfirmDelete}
@@ -736,6 +769,7 @@ export default function AlternatifPage() {
         title="Reset ke 35 Kabupaten/Kota Baseline"
         message="Apakah Anda yakin ingin mereset seluruh data alternatif ke data awal 35 Kabupaten/Kota Provinsi Jawa Tengah?"
         confirmText="Reset Baseline"
+        loadingText="Mereset..."
         confirmType="primary"
         loading={resetting}
         onConfirm={handleConfirmReset}

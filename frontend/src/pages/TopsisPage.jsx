@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   RotateCcw,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   Loader2,
   Info,
   HelpCircle,
+  AlertTriangle,
 } from 'lucide-react';
 import { spkApi } from '../services/api';
 import { useToast } from '../components/ui/ToastProvider';
@@ -30,7 +31,10 @@ export default function TopsisPage({ setActiveMenu }) {
   const [loading, setLoading] = useState(true);
   const [calculating, setCalculating] = useState(false);
   const [topsisResult, setTopsisResult] = useState(null);
+  const [ahpCalc, setAhpCalc] = useState(null);
   const [activeTab, setActiveTab] = useState(5); // Default Tab 5: Jarak Euclidean & Preferensi
+  const [highlightResults, setHighlightResults] = useState(false);
+  const resultsSectionRef = useRef(null);
 
   useEffect(() => {
     loadTopsisData();
@@ -39,8 +43,12 @@ export default function TopsisPage({ setActiveMenu }) {
   const loadTopsisData = async () => {
     try {
       setLoading(true);
-      const res = await spkApi.getTopsisResults();
+      const [res, ahpRes] = await Promise.all([
+        spkApi.getTopsisResults(),
+        spkApi.getAhpDefault(),
+      ]);
       setTopsisResult(res);
+      setAhpCalc(ahpRes?.calculation || null);
     } catch (err) {
       console.error('Error load topsis:', err);
       showToast('Gagal memuat hasil perhitungan TOPSIS', 'error');
@@ -56,15 +64,21 @@ export default function TopsisPage({ setActiveMenu }) {
         async () => {
           return await spkApi.calculateTopsis();
         },
-        'Menghitung Matriks Normalisasi & Jarak Euclidean...',
+        'Menghitung Matriks Normalisasi & Skor Vi...',
         'Sinkronisasi Data Real Supabase',
         450
       );
       setTopsisResult(res);
+      setActiveTab(5);
       showToast(
         `Perhitungan TOPSIS ${res?.rankings?.length || 0} wilayah & jarak Euclidean berhasil disimpan ke Supabase`,
         'success'
       );
+      setTimeout(() => {
+        resultsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setHighlightResults(true);
+        setTimeout(() => setHighlightResults(false), 1800);
+      }, 100);
     } catch (err) {
       showToast('Gagal menghitung ulang TOPSIS: ' + err.message, 'error');
     } finally {
@@ -104,6 +118,7 @@ export default function TopsisPage({ setActiveMenu }) {
         </div>
 
         <button
+          type="button"
           onClick={handleRecalculate}
           disabled={calculating}
           className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white text-xs font-bold transition-all shadow-sm disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
@@ -111,7 +126,7 @@ export default function TopsisPage({ setActiveMenu }) {
           {calculating ? (
             <>
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Menghitung Matriks & Jarak Euclidean...</span>
+              <span>Menghitung TOPSIS...</span>
             </>
           ) : (
             <>
@@ -121,6 +136,28 @@ export default function TopsisPage({ setActiveMenu }) {
           )}
         </button>
       </div>
+
+      {/* Peringatan jika Bobot AHP saat ini belum konsisten */}
+      {ahpCalc && (!ahpCalc.is_consistent || ahpCalc.cr > 0.1) && (
+        <div className="bg-[#FFFBEB] border border-[#F59E0B] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#92400E]">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">Perhatian: Bobot AHP Aktif Belum Konsisten (CR = {ahpCalc.cr.toFixed(4)} &gt; 0.10)</p>
+              <p className="mt-0.5">
+                Disarankan melakukan kalibrasi matriks perbandingan pada menu Pembobotan AHP terlebih dahulu agar hasil TOPSIS valid secara metodologis.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveMenu('ahp')}
+            className="px-3.5 py-2 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white font-bold text-xs cursor-pointer transition-colors"
+          >
+            Kalibrasi Bobot AHP →
+          </button>
+        </div>
+      )}
 
       {/* Compact Locked AHP Weights Bar */}
       {steps && (
@@ -425,7 +462,12 @@ export default function TopsisPage({ setActiveMenu }) {
 
           {/* TAB 5: Jarak Euclidean & Preferensi (DEFAULT AKTIF) */}
           {activeTab === 5 && (
-            <div className="flex flex-col gap-5">
+            <div
+              ref={resultsSectionRef}
+              className={`flex flex-col gap-5 rounded-2xl transition-all duration-500 ${
+                highlightResults ? 'ring-2 ring-[#1E40AF] ring-offset-4 ring-offset-[#F1F5F9]' : ''
+              }`}
+            >
               {/* Card B: Tabel Jarak & Preferensi Vi */}
               <div className="bg-white border border-[#CBD5E1] rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.05)]">
                 <div className="pb-3 border-b border-[#F1F5F9] flex flex-wrap justify-between items-center gap-3">
@@ -511,13 +553,14 @@ export default function TopsisPage({ setActiveMenu }) {
                 {/* Footer Navigasi ke Hasil Pemeringkatan */}
                 <div className="mt-5 pt-4 border-t border-[#F1F5F9] flex flex-wrap justify-between items-center gap-3">
                   <p className="text-xs text-[#64748B]">
-                    Kalkulasi TOPSIS telah divalidasi 100% konsisten dengan laporan riset.
+                    Kalkulasi skor preferensi (Vi) TOPSIS selesai dan tersinkronisasi.
                   </p>
                   <button
+                    type="button"
                     onClick={() => setActiveMenu('hasil')}
                     className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
                   >
-                    <span>Lihat Hasil Pemeringkatan Akhir</span>
+                    <span>Lihat Hasil Pemeringkatan &amp; Peta</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>

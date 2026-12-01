@@ -5,10 +5,12 @@ export default function ConfirmModal({
   isOpen,
   title = 'Konfirmasi Aksi',
   message = 'Apakah Anda yakin ingin melanjutkan tindakan ini?',
+  warningText = '',
   confirmText = 'Konfirmasi',
   cancelText = 'Batal',
   confirmType = 'danger', // 'danger' | 'primary' | 'warning'
   loading = false,
+  loadingText = 'Memproses...',
   onConfirm,
   onCancel,
 }) {
@@ -36,7 +38,7 @@ export default function ConfirmModal({
   const IconComponent = currentStyle.icon;
 
   return (
-    <div className="fixed inset-0 z-[999] flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
+    <div className="fixed inset-0 z-[1150] flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
       <div className="bg-white rounded-2xl border border-[#CBD5E1] shadow-2xl w-[94vw] sm:w-full max-w-md p-5 sm:p-6 max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
         {/* Header Icon + Title */}
         <div className="flex items-start gap-3.5">
@@ -50,11 +52,18 @@ export default function ConfirmModal({
           <button
             onClick={onCancel}
             disabled={loading}
-            className="text-[#94A3B8] hover:text-[#0F172A] p-1 rounded-lg transition-colors"
+            className="text-[#94A3B8] hover:text-[#0F172A] p-1 rounded-lg transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {warningText && (
+          <div className="mt-4 bg-[#FFFBEB] border border-[#F59E0B] rounded-xl p-3 text-[11px] text-[#92400E] leading-relaxed flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+            <span>{warningText}</span>
+          </div>
+        )}
 
         {/* Footer Buttons */}
         <div className="flex justify-end gap-2.5 mt-6 pt-4 border-t border-[#F1F5F9]">
@@ -62,7 +71,7 @@ export default function ConfirmModal({
             type="button"
             onClick={onCancel}
             disabled={loading}
-            className="px-4 py-2 rounded-xl border border-[#CBD5E1] text-xs font-semibold text-[#475569] hover:bg-slate-50 transition-all disabled:opacity-50"
+            className="px-4 py-2 rounded-xl border border-[#CBD5E1] text-xs font-semibold text-[#475569] hover:bg-slate-50 transition-all disabled:opacity-50 cursor-pointer"
           >
             {cancelText}
           </button>
@@ -70,10 +79,10 @@ export default function ConfirmModal({
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-sm disabled:opacity-50 ${currentStyle.btnBg}`}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-sm disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed ${currentStyle.btnBg}`}
           >
             {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{confirmText}</span>
+            <span>{loading ? loadingText : confirmText}</span>
           </button>
         </div>
       </div>
