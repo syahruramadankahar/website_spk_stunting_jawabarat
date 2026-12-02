@@ -246,7 +246,7 @@ export default function DashboardPage({ setActiveMenu }) {
             <div>
               <p className="font-bold text-[#0F172A]">Sumber &amp; Periode Data</p>
               <p className="text-[#475569] mt-1 leading-relaxed">
-                Dataset bawaan merupakan agregasi data sekunder periode <b>2021–2024</b> (SSGI, SKI, dan e-PPGBM) untuk 35 Kabupaten/Kota di Jawa Tengah.
+                Dataset bawaan merupakan data sekunder dari SSGI, SKI, Profil Kesehatan Dinas Kesehatan Provinsi Jawa Tengah, dan BPS Provinsi Jawa Tengah (Agregasi Rata-Rata 2021–2024) untuk 35 Kabupaten/Kota di Jawa Tengah.
               </p>
             </div>
           </div>
