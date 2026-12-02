@@ -17,9 +17,11 @@ class KriteriaCreate(KriteriaBase):
     pass
 
 class KriteriaUpdate(BaseModel):
+    atribut: Optional[str] = None
+    tipe: Optional[str] = None
+    jenis: Optional[str] = None
     nama: Optional[str] = None
     satuan: Optional[str] = None
-    atribut: Optional[str] = None
     bobot_ahp: Optional[float] = None
     urutan: Optional[int] = None
     deskripsi: Optional[str] = None

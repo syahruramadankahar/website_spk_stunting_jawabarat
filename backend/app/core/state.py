@@ -175,10 +175,15 @@ class AppState:
 
     def update_kriteria(self, kode: str, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         sb = get_supabase_client()
-        allowed_cols = ["nama", "satuan", "atribut", "bobot_ahp", "urutan", "deskripsi"]
-        clean_data = {k: v for k, v in data.items() if k in allowed_cols and v is not None}
-        if "atribut" in clean_data:
-            clean_data["atribut"] = str(clean_data["atribut"]).strip().lower()
+        raw_attr = data.get("atribut") or data.get("tipe") or data.get("jenis")
+        if raw_attr is None:
+            raise ValueError("Hanya kolom tipe atribut ('Benefit' atau 'Cost') yang dapat diperbarui.")
+
+        normalized_attr = str(raw_attr).strip().lower()
+        if normalized_attr not in ("benefit", "cost"):
+            raise ValueError("Tipe atribut tidak valid. Hanya diperbolehkan bernilai 'Benefit' atau 'Cost'.")
+
+        clean_data = {"atribut": normalized_attr}
 
         if sb:
             try:
@@ -186,7 +191,7 @@ class AppState:
                 if res.data and len(res.data) > 0:
                     self.recalculate_and_persist_topsis()
                     return res.data[0]
-                raise RuntimeError(f"Kriteria dengan kode {kode} tidak ditemukan di Supabase.")
+                return None
             except Exception as e:
                 print(f"[ERROR SUPABASE] Gagal update kriteria '{kode}': {e}", file=sys.stderr)
                 traceback.print_exc()

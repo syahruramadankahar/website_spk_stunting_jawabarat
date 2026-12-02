@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Plus,
   Search,
   Edit2,
-  Trash2,
+  Lock,
   Info,
   CheckCircle2,
   AlertTriangle,
@@ -20,9 +19,6 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import { SkeletonTable } from '../components/ui/Skeleton';
 import Tooltip from '../components/ui/Tooltip';
 
-const MATRIX_IMPACT_WARNING =
-  'Perhatian: Menambah, mengubah, atau menghapus kriteria akan mengubah struktur matriks perbandingan berpasangan AHP (n × n). Setelah menyimpan perubahan kriteria, Anda WAJIB melakukan kalibrasi ulang bobot pada menu Pembobotan AHP (hingga CR ≤ 0,10), melengkapi nilai indikator pada Kelola Alternatif, dan menghitung ulang Proses TOPSIS.';
-
 export default function KriteriaPage({ setActiveMenu = () => {} }) {
   const { addToast } = useToast();
   const { withLoading } = useLoading();
@@ -34,22 +30,13 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterAtribut, setFilterAtribut] = useState('semua');
 
-  // Modal State
+  // Modal State (Khusus Ubah Tipe Atribut Benefit/Cost)
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
-  const [impactConfirmed, setImpactConfirmed] = useState(false);
-  const [formData, setFormData] = useState({
-    kode: '',
-    nama: '',
-    satuan: '%',
-    atribut: 'cost',
-    deskripsi: '',
-  });
+  const [selectedAtribut, setSelectedAtribut] = useState('cost');
 
-  // Confirm Modal State
+  // Confirm Reset Modal State
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState(null);
-  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     fetchData(true);
@@ -84,105 +71,42 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
     }
   };
 
-  const handleOpenModal = (item = null) => {
-    setImpactConfirmed(false);
-    if (item) {
-      setEditingItem(item);
-      setFormData({
-        kode: item.kode,
-        nama: item.nama,
-        satuan: item.satuan || '%',
-        atribut: item.atribut,
-        deskripsi: item.deskripsi || '',
-      });
-    } else {
-      setEditingItem(null);
-      const existingNums = kriteriaList
-        .map((k) => parseInt(String(k.kode).replace(/\D/g, ''), 10))
-        .filter((n) => !isNaN(n));
-      const nextNum = existingNums.length > 0 ? Math.max(...existingNums) + 1 : kriteriaList.length + 1;
-      setFormData({
-        kode: `C${nextNum}`,
-        nama: '',
-        satuan: '%',
-        atribut: 'cost',
-        deskripsi: '',
-      });
-    }
+  const handleOpenEditAtribut = (item) => {
+    setEditingItem(item);
+    setSelectedAtribut(String(item.atribut || 'cost').toLowerCase() === 'benefit' ? 'benefit' : 'cost');
     setModalOpen(true);
   };
 
-  const handleSave = async (e) => {
+  const handleSaveAtribut = async (e) => {
     e.preventDefault();
-    if (!impactConfirmed) return;
+    if (!editingItem) return;
     try {
       setSaving(true);
       await withLoading(
         async () => {
-          if (editingItem) {
-            await kriteriaApi.update(editingItem.kode, {
-              nama: formData.nama,
-              satuan: formData.satuan,
-              atribut: formData.atribut,
-              deskripsi: formData.deskripsi,
-            });
-          } else {
-            await kriteriaApi.create({
-              kode: formData.kode.trim().toUpperCase(),
-              nama: formData.nama.trim(),
-              satuan: formData.satuan.trim() || '%',
-              atribut: formData.atribut,
-              deskripsi: formData.deskripsi.trim(),
-            });
-          }
+          await kriteriaApi.update(editingItem.kode, {
+            atribut: selectedAtribut,
+          });
         },
-        editingItem ? 'Menyimpan Perubahan Kriteria...' : 'Menambahkan Kriteria Baru...',
-        `Kriteria ${editingItem?.kode || formData.kode.toUpperCase()} (${formData.nama})`,
+        'Menyimpan Tipe Atribut...',
+        `Kriteria ${editingItem.kode} (${editingItem.nama}) → ${selectedAtribut.toUpperCase()}`,
         450
       );
       addToast({
         type: 'sukses',
-        title: editingItem ? 'Kriteria Diperbarui' : 'Kriteria Ditambahkan',
-        message: `Kriteria ${editingItem?.kode || formData.kode.toUpperCase()} (${formData.nama}) berhasil disimpan. Silakan kalibrasi ulang bobot di Pembobotan AHP.`,
+        title: 'Tipe Atribut Diperbarui',
+        message: `Atribut ${editingItem.kode} (${editingItem.nama}) berhasil diubah menjadi ${selectedAtribut.toUpperCase()} di Supabase.`,
       });
       setModalOpen(false);
       fetchData();
     } catch (err) {
       addToast({
         type: 'error',
-        title: 'Gagal Menyimpan',
+        title: 'Gagal Menyimpan Atribut',
         message: err.response?.data?.detail || err.message,
       });
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!deleteTarget) return;
-    try {
-      setDeleting(true);
-      await withLoading(
-        () => kriteriaApi.delete(deleteTarget.kode),
-        'Menghapus Kriteria...',
-        `${deleteTarget.kode} - ${deleteTarget.nama}`,
-        450
-      );
-      addToast({
-        type: 'sukses',
-        title: 'Kriteria Dihapus',
-        message: `Kriteria ${deleteTarget.kode} (${deleteTarget.nama}) berhasil dihapus. Lakukan kalibrasi ulang bobot AHP.`,
-      });
-      setDeleteTarget(null);
-      fetchData();
-    } catch (err) {
-      addToast({
-        type: 'error',
-        title: 'Gagal Menghapus Kriteria',
-        message: err.response?.data?.detail || err.message,
-      });
-    } finally {
-      setDeleting(false);
     }
   };
 
@@ -192,20 +116,20 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
       await withLoading(
         () => kriteriaApi.resetDefault(),
         'Mereset Standar Kriteria...',
-        'Standar Bappenas No. 42/PRN/2021',
+        'Mengembalikan Atribut 6 Indikator Standar',
         450
       );
       addToast({
         type: 'sukses',
-        title: 'Reset Kriteria Berhasil',
-        message: '6 Kriteria berhasil dikembalikan ke standar awal.',
+        title: 'Reset Standar Berhasil',
+        message: 'Atribut 6 kriteria standar (C1–C6) dikembalikan ke pengaturan awal.',
       });
       setConfirmResetOpen(false);
       fetchData();
     } catch (err) {
       addToast({
         type: 'error',
-        title: 'Gagal Reset Kriteria',
+        title: 'Gagal Reset Standar',
         message: err.response?.data?.detail || err.message,
       });
     } finally {
@@ -236,40 +160,36 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
             SPK TITIK BUTA STUNTING • PARAMETER &amp; KONFIGURASI
           </p>
           <h2 className="text-2xl font-bold text-[#0F172A] mt-1">
-            Kelola Data Kriteria Penilaian ({kriteriaList.length} Kriteria)
+            Kelola Kriteria Penilaian ({kriteriaList.length} Kriteria Standar)
           </h2>
           <p className="text-xs text-[#475569] mt-0.5">
-            Konfigurasi indikator multisektoral dan tipe atribut matriks TOPSIS (Benefit / Cost)
+            Peninjauan 6 indikator multisektoral dan penyesuaian tipe atribut matriks TOPSIS (Benefit / Cost)
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs font-bold text-[#1E40AF] shadow-sm">
+            <Lock className="w-3.5 h-3.5 shrink-0" />
+            <span>Struktur Kriteria Terkunci (6 Indikator Standar)</span>
+          </div>
+
           <button
             type="button"
             onClick={() => setConfirmResetOpen(true)}
             disabled={resetting}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] bg-white text-xs font-semibold text-[#475569] hover:bg-slate-50 transition-all shadow-sm disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#CBD5E1] bg-white text-xs font-semibold text-[#475569] hover:bg-slate-50 transition-all shadow-sm disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
           >
             {resetting ? (
               <Loader2 className="w-4 h-4 animate-spin text-[#1E40AF]" />
             ) : (
               <RotateCcw className="w-4 h-4 text-[#64748B]" />
             )}
-            <span>{resetting ? 'Mereset...' : 'Reset Standar'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleOpenModal()}
-            disabled={saving}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white text-xs font-bold transition-all shadow-sm disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Kriteria</span>
+            <span>{resetting ? 'Mereset...' : 'Reset Atribut Default'}</span>
           </button>
         </div>
       </div>
 
-      {/* Info Callout Box */}
+      {/* Info Callout Box: Panduan Atribut */}
       <div className="bg-[#EFF6FF] border border-[#BFDBFE] rounded-xl p-4 flex items-start gap-3.5 text-xs text-[#1E3A8A] leading-relaxed shadow-sm">
         <Info className="w-5 h-5 text-[#1E40AF] shrink-0 mt-0.5" />
         <div>
@@ -281,13 +201,15 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
         </div>
       </div>
 
-      {/* Banner Peringatan Dampak Perubahan Struktur Matriks AHP */}
-      <div className="bg-[#FFFBEB] border border-[#F59E0B] rounded-xl p-4 flex items-start gap-3.5 text-xs text-[#92400E] leading-relaxed shadow-sm">
-        <AlertTriangle className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
+      {/* Banner Informasi Struktur Terkunci */}
+      <div className="bg-white border border-[#CBD5E1] rounded-xl p-4 flex items-start gap-3.5 text-xs text-[#334155] leading-relaxed shadow-sm">
+        <div className="w-8 h-8 rounded-lg bg-[#EFF6FF] border border-[#DBEAFE] flex items-center justify-center text-[#1E40AF] shrink-0 mt-0.5">
+          <Lock className="w-4 h-4" />
+        </div>
         <div>
-          <p className="font-bold text-[#92400E]">Peringatan Perubahan Struktur Kriteria:</p>
-          <p className="mt-0.5">
-            Menambah, mengubah, atau menghapus kriteria akan mengubah struktur matriks perbandingan berpasangan AHP (<i>n</i> × <i>n</i>). Setelah menyimpan perubahan kriteria, Anda <b>WAJIB</b> melakukan kalibrasi ulang bobot pada menu <b>Pembobotan AHP</b> (hingga CR ≤ 0,10), melengkapi nilai indikator pada <b>Kelola Alternatif</b>, dan menghitung ulang <b>Proses TOPSIS</b>.
+          <p className="font-bold text-[#0F172A]">Kebijakan Penguncian Struktur Kriteria (C1–C6):</p>
+          <p className="mt-0.5 text-[#475569]">
+            Struktur 6 kriteria standar (C1–C6) dikunci untuk menjaga integritas dataset dan konsistensi matriks AHP (6 × 6). Anda hanya dapat menyesuaikan tipe atribut (<b>Benefit</b> atau <b>Cost</b>) untuk kebutuhan simulasi arah prioritas. Setelah mengubah atribut, silakan jalankan ulang <b>Proses TOPSIS</b> agar peringkat terbaru tersimpan.
           </p>
         </div>
       </div>
@@ -301,7 +223,7 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
           <div className="p-4 sm:p-5 border-b border-[#CBD5E1] flex flex-wrap justify-between items-center gap-3 bg-slate-50/50">
             <div className="flex items-center gap-3">
               <h3 className="text-sm font-bold text-[#0F172A]">
-                Daftar Kriteria Aktif ({kriteriaList.length} Kriteria)
+                Daftar Kriteria Standar ({kriteriaList.length} Indikator)
               </h3>
             </div>
 
@@ -357,22 +279,22 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
             </div>
           </div>
 
-          {/* Tabel Kriteria (Tanpa Kolom Bobot AHP) */}
+          {/* Tabel Kriteria (Tanpa Kolom Bobot AHP & Tanpa Tombol Hapus) */}
           <div className="overflow-x-auto w-full">
-            <table className="w-full text-left text-xs border-collapse min-w-[680px]">
+            <table className="w-full text-left text-xs border-collapse min-w-[700px]">
               <thead>
                 <tr className="border-b border-[#CBD5E1] text-[11px] font-bold text-[#64748B] uppercase tracking-wider bg-slate-50/80">
                   <th className="py-3.5 px-4 w-20 text-center">KODE</th>
                   <th className="py-3.5 px-4 w-56 sticky left-0 bg-slate-50 z-20 shadow-[2px_0_4px_rgba(0,0,0,0.04)]">
                     NAMA KRITERIA
                   </th>
-                  <th className="py-3.5 px-4 w-40 text-center">
+                  <th className="py-3.5 px-4 w-36 text-center">
                     <Tooltip text="Tipe optimasi matriks TOPSIS (Benefit / Cost)" showIcon>
                       <span>TIPE ATRIBUT</span>
                     </Tooltip>
                   </th>
                   <th className="py-3.5 px-4">KETERANGAN / DESKRIPSI</th>
-                  <th className="py-3.5 px-4 w-24 text-center">AKSI</th>
+                  <th className="py-3.5 px-4 w-36 text-center">AKSI</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F1F5F9]">
@@ -416,25 +338,15 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
                           {item.deskripsi || '-'}
                         </td>
                         <td className="py-3.5 px-4 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenModal(item)}
-                              title="Edit Kriteria"
-                              className="p-1.5 rounded-lg border border-[#CBD5E1] text-[#1E40AF] hover:bg-[#EFF6FF] transition-all cursor-pointer"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(item)}
-                              title="Hapus Kriteria"
-                              disabled={kriteriaList.length <= 1}
-                              className="p-1.5 rounded-lg border border-[#CBD5E1] text-[#DC2626] hover:bg-[#FFF1F2] transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditAtribut(item)}
+                            title="Ubah Tipe Atribut (Benefit / Cost)"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#CBD5E1] bg-white text-[#1E40AF] hover:bg-[#EFF6FF] hover:border-[#1E40AF] text-xs font-semibold transition-all cursor-pointer shadow-sm"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                            <span>Ubah Atribut</span>
+                          </button>
                         </td>
                       </tr>
                     );
@@ -449,7 +361,7 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
             <div className="flex flex-wrap items-center gap-3">
               <p>
                 Menampilkan <span className="font-bold text-[#0F172A]">{filteredKriteria.length}</span> dari{' '}
-                <span className="font-bold text-[#0F172A]">{kriteriaList.length}</span> Kriteria
+                <span className="font-bold text-[#0F172A]">{kriteriaList.length}</span> Kriteria Standar
               </p>
               <span className="hidden sm:inline text-[#CBD5E1]">|</span>
               <p className="flex items-center gap-1.5 text-[#475569]">
@@ -489,7 +401,7 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
             LANGKAH SELANJUTNYA (ALUR 2 DARI 4)
           </p>
           <p className="text-xs text-[#475569] mt-0.5">
-            Setelah memastikan daftar kriteria &amp; tipe atribut (Benefit/Cost) sesuai, lanjutkan ke pengelolaan nilai indikator wilayah.
+            Setelah meninjau 6 kriteria standar &amp; tipe atribut (Benefit/Cost), lanjutkan ke pengelolaan data alternatif wilayah.
           </p>
         </div>
         <button
@@ -502,122 +414,105 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
         </button>
       </div>
 
-      {/* Modal Edit / Tambah Kriteria */}
-      {modalOpen && (
+      {/* Modal Khusus Ubah Tipe Atribut (Benefit / Cost) */}
+      {modalOpen && editingItem && (
         <div className="fixed inset-0 z-[1150] flex items-center justify-center bg-slate-900/50 p-3 sm:p-4">
           <div className="bg-white rounded-2xl border border-[#CBD5E1] shadow-xl w-[94vw] sm:w-full max-w-lg p-5 sm:p-6 max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
             <div className="flex justify-between items-center pb-3 border-b border-[#F1F5F9]">
-              <h3 className="text-base font-bold text-[#0F172A]">
-                {editingItem ? `Edit Kriteria ${editingItem.kode}` : 'Tambah Kriteria Baru'}
-              </h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-bold text-[#0F172A]">
+                  Ubah Tipe Atribut — {editingItem.kode}
+                </h3>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-[#CBD5E1] text-[10px] font-bold text-[#475569]">
+                  <Lock className="w-3 h-3" />
+                  Master Terkunci
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
+                disabled={saving}
                 className="text-[#64748B] hover:text-[#0F172A] p-1 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Banner Peringatan Wajib di dalam Modal Tambah/Edit */}
-            <div className="mt-4 bg-[#FFFBEB] border border-[#F59E0B] rounded-xl p-3.5 flex items-start gap-2.5 text-[11px] text-[#92400E] leading-relaxed">
-              <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
-              <div>
-                <p className="font-bold">Perhatian Dampak Perubahan Kriteria:</p>
-                <p className="mt-0.5">
-                  Menambah, mengubah, atau menghapus kriteria akan mengubah struktur matriks perbandingan berpasangan AHP (<i>n</i> × <i>n</i>). Setelah menyimpan perubahan kriteria, Anda <b>WAJIB</b> melakukan kalibrasi ulang bobot pada menu <b>Pembobotan AHP</b> (hingga CR ≤ 0,10), melengkapi nilai indikator pada <b>Kelola Alternatif</b>, dan menghitung ulang <b>Proses TOPSIS</b>.
-                </p>
-              </div>
-            </div>
-
-            <form onSubmit={handleSave} className="flex flex-col gap-4 mt-4">
+            <form onSubmit={handleSaveAtribut} className="flex flex-col gap-4 mt-4">
               <div className="grid grid-cols-3 gap-3">
                 <div className="col-span-1">
-                  <label className="block text-xs font-bold text-[#475569] mb-1">Kode Kriteria</label>
+                  <label className="block text-xs font-bold text-[#64748B] mb-1">
+                    Kode Kriteria
+                  </label>
                   <input
                     type="text"
-                    required
-                    value={formData.kode}
-                    disabled={!!editingItem}
-                    onChange={(e) => setFormData({ ...formData, kode: e.target.value.toUpperCase() })}
-                    placeholder="Misal: C7"
-                    className={`w-full px-3 py-2 text-xs font-mono border border-[#CBD5E1] rounded-xl text-[#0F172A] ${
-                      editingItem ? 'bg-slate-50' : 'bg-white focus:outline-none focus:border-[#1E40AF]'
-                    }`}
+                    value={editingItem.kode}
+                    disabled
+                    readOnly
+                    className="w-full px-3 py-2 text-xs font-mono border border-[#CBD5E1] rounded-xl bg-slate-100 text-[#64748B] cursor-not-allowed"
                   />
                 </div>
                 <div className="col-span-2">
-                  <label className="block text-xs font-bold text-[#475569] mb-1">Nama Kriteria</label>
+                  <label className="block text-xs font-bold text-[#64748B] mb-1">
+                    Nama Kriteria
+                  </label>
                   <input
                     type="text"
-                    required
-                    value={formData.nama}
-                    onChange={(e) => setFormData({ ...formData, nama: e.target.value })}
-                    placeholder="Misal: Prevalensi Stunting"
-                    className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#1E40AF] text-[#0F172A]"
+                    value={editingItem.nama}
+                    disabled
+                    readOnly
+                    className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-xl bg-slate-100 text-[#64748B] cursor-not-allowed"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#475569] mb-1">Tipe Atribut (Benefit / Cost)</label>
-                <select
-                  value={formData.atribut}
-                  onChange={(e) => setFormData({ ...formData, atribut: e.target.value })}
-                  className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#1E40AF] text-[#0F172A] bg-white"
-                >
-                  <option value="benefit">Benefit (Makin Tinggi = Makin Darurat/Urgensi)</option>
-                  <option value="cost">Cost (Makin Rendah Layanan = Makin Kritis)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#475569] mb-1">Keterangan / Deskripsi</label>
+                <label className="block text-xs font-bold text-[#64748B] mb-1">
+                  Keterangan / Deskripsi
+                </label>
                 <textarea
                   rows="3"
-                  value={formData.deskripsi}
-                  onChange={(e) => setFormData({ ...formData, deskripsi: e.target.value })}
-                  placeholder="Deskripsi singkat indikator..."
-                  className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-xl focus:outline-none focus:border-[#1E40AF] text-[#0F172A]"
+                  value={editingItem.deskripsi || '-'}
+                  disabled
+                  readOnly
+                  className="w-full px-3 py-2 text-xs border border-[#CBD5E1] rounded-xl bg-slate-100 text-[#64748B] cursor-not-allowed resize-none"
                 ></textarea>
               </div>
 
-              {/* Checkbox Konfirmasi Sadar Dampak */}
-              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-[#CBD5E1] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={impactConfirmed}
-                  onChange={(e) => setImpactConfirmed(e.target.checked)}
-                  className="mt-0.5 rounded border-[#CBD5E1] text-[#1E40AF] focus:ring-[#1E40AF]"
-                />
-                <span className="text-[11px] text-[#334155] leading-snug">
-                  Saya memahami bahwa perubahan ini memengaruhi matriks AHP dan saya akan melakukan kalibrasi ulang bobot AHP serta menghitung ulang TOPSIS setelah menyimpan.
-                </span>
-              </label>
+              <div className="p-3.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE]">
+                <label className="block text-xs font-bold text-[#1E40AF] mb-1.5">
+                  Tipe Atribut TOPSIS (Benefit / Cost)
+                </label>
+                <select
+                  value={selectedAtribut}
+                  onChange={(e) => setSelectedAtribut(e.target.value)}
+                  disabled={saving}
+                  className="w-full px-3 py-2 text-xs font-semibold border border-[#1E40AF] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1E40AF]/20 text-[#0F172A] bg-white cursor-pointer"
+                >
+                  <option value="benefit">Benefit (Makin Tinggi = Makin Darurat / Prioritas Utama)</option>
+                  <option value="cost">Cost (Makin Rendah Layanan = Makin Kritis / Titik Buta)</option>
+                </select>
+                <p className="text-[11px] text-[#1E3A8A] mt-2 leading-relaxed">
+                  Perubahan tipe atribut akan langsung tersimpan ke Supabase dan memperbarui arah optimasi Solusi Ideal (A+ &amp; A-) pada <b>Proses TOPSIS</b>.
+                </p>
+              </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-[#F1F5F9]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
                   disabled={saving}
-                  className="px-4 py-2 rounded-xl border border-[#CBD5E1] text-xs font-semibold text-[#475569] hover:bg-slate-50 cursor-pointer"
+                  className="px-4 py-2 rounded-xl border border-[#CBD5E1] text-xs font-semibold text-[#475569] hover:bg-slate-50 cursor-pointer disabled:opacity-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  disabled={saving || !impactConfirmed}
-                  title={!impactConfirmed ? 'Centang kotak konfirmasi terlebih dahulu' : ''}
+                  disabled={saving}
                   className="px-4 py-2 rounded-xl bg-[#1E40AF] hover:bg-[#1D4ED8] text-white text-xs font-bold shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>
-                    {saving
-                      ? 'Menyimpan...'
-                      : editingItem
-                      ? 'Konfirmasi & Simpan Perubahan'
-                      : 'Konfirmasi & Tambah Kriteria'}
-                  </span>
+                  <span>{saving ? 'Menyimpan Atribut...' : 'Simpan Tipe Atribut'}</span>
                 </button>
               </div>
             </form>
@@ -628,29 +523,14 @@ export default function KriteriaPage({ setActiveMenu = () => {} }) {
       {/* Confirm Reset Modal */}
       <ConfirmModal
         isOpen={confirmResetOpen}
-        title="Reset Kriteria ke Standar Riset"
-        message="Apakah Anda yakin ingin mengembalikan daftar dan atribut 6 kriteria ke baseline riset?"
-        warningText={MATRIX_IMPACT_WARNING}
-        confirmText="Ya, Reset Standar"
+        title="Reset Atribut ke Standar Riset"
+        message="Apakah Anda yakin ingin mengembalikan tipe atribut 6 kriteria standar (C1 = Benefit, C2–C6 = Cost) dan bobot AHP ke pengaturan baseline awal?"
+        confirmText="Ya, Reset Default"
         loadingText="Mereset..."
         confirmType="primary"
         loading={resetting}
         onConfirm={handleConfirmReset}
         onCancel={() => setConfirmResetOpen(false)}
-      />
-
-      {/* Confirm Delete Modal */}
-      <ConfirmModal
-        isOpen={!!deleteTarget}
-        title="Hapus Kriteria Penilaian"
-        message={`Apakah Anda yakin ingin menghapus kriteria ${deleteTarget?.kode} (${deleteTarget?.nama})?`}
-        warningText={MATRIX_IMPACT_WARNING}
-        confirmText="Ya, Hapus Kriteria"
-        loadingText="Menghapus..."
-        confirmType="danger"
-        loading={deleting}
-        onConfirm={handleConfirmDelete}
-        onCancel={() => setDeleteTarget(null)}
       />
     </div>
   );

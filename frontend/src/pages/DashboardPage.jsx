@@ -114,7 +114,7 @@ export default function DashboardPage({ setActiveMenu }) {
       step: 1,
       id: 'kriteria',
       title: 'Kelola Kriteria',
-      desc: 'Tetapkan indikator Benefit/Cost',
+      desc: 'Tinjau 6 kriteria standar & sesuaikan atribut (Benefit/Cost)',
       icon: SlidersHorizontal,
     },
     {

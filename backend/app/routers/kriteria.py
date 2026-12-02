@@ -5,6 +5,11 @@ from app.core.state import app_state
 
 router = APIRouter(prefix="/kriteria", tags=["Kriteria"])
 
+LOCKED_STRUCTURE_MSG = (
+    "Struktur kriteria standar terkunci. Penambahan atau penghapusan kriteria "
+    "dinonaktifkan untuk menjaga konsistensi model SPK."
+)
+
 @router.get("", response_model=List[KriteriaResponse])
 def get_all_kriteria():
     """Mengambil seluruh data kriteria aktif dari Supabase."""
@@ -23,13 +28,8 @@ def reset_kriteria_to_default():
 
 @router.post("", response_model=KriteriaResponse, status_code=201)
 def create_kriteria(payload: KriteriaCreate):
-    """Menambahkan kriteria penilaian baru ke Supabase dan menyesuaikan matriks AHP & TOPSIS."""
-    try:
-        return app_state.add_kriteria(payload.dict())
-    except ValueError as ve:
-        raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Gagal menambahkan kriteria: {str(e)}")
+    """Endpoint dinonaktifkan: struktur 6 kriteria standar dikunci."""
+    raise HTTPException(status_code=403, detail=LOCKED_STRUCTURE_MSG)
 
 @router.get("/{kode}", response_model=KriteriaResponse)
 def get_kriteria_by_kode(kode: str):
@@ -47,13 +47,27 @@ def get_kriteria_by_kode(kode: str):
 
 @router.put("/{kode}", response_model=KriteriaResponse)
 def update_kriteria(kode: str, payload: KriteriaUpdate):
-    """Memperbarui informasi kriteria di Supabase dan menghitung ulang TOPSIS."""
-    update_data = {k: v for k, v in payload.dict().items() if v is not None}
+    """
+    Memperbarui HANYA tipe atribut ('Benefit' atau 'Cost') kriteria di Supabase
+    dan menghitung ulang TOPSIS. Perubahan pada kode, nama, atau bobot diabaikan.
+    """
+    raw_attr = payload.atribut if payload.atribut is not None else (
+        payload.tipe if payload.tipe is not None else payload.jenis
+    )
+    if raw_attr is None or str(raw_attr).strip().lower() not in ("benefit", "cost"):
+        raise HTTPException(
+            status_code=422,
+            detail="Tipe atribut wajib bernilai 'Benefit' atau 'Cost'."
+        )
+
+    normalized_attr = str(raw_attr).strip().lower()
     try:
-        updated = app_state.update_kriteria(kode.upper(), update_data)
+        updated = app_state.update_kriteria(kode.upper(), {"atribut": normalized_attr})
         if not updated:
             raise HTTPException(status_code=404, detail=f"Kriteria {kode} tidak ditemukan.")
         return updated
+    except ValueError as ve:
+        raise HTTPException(status_code=422, detail=str(ve))
     except HTTPException:
         raise
     except Exception as e:
@@ -61,15 +75,5 @@ def update_kriteria(kode: str, payload: KriteriaUpdate):
 
 @router.delete("/{kode}")
 def delete_kriteria(kode: str):
-    """Menghapus kriteria dari Supabase dan menyinkronkan ulang AHP & TOPSIS."""
-    try:
-        success = app_state.delete_kriteria(kode.upper())
-        if not success:
-            raise HTTPException(status_code=404, detail=f"Kriteria dengan kode {kode} tidak ditemukan.")
-        return {"message": f"Kriteria {kode.upper()} berhasil dihapus."}
-    except ValueError as ve:
-        raise HTTPException(status_code=400, detail=str(ve))
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Endpoint dinonaktifkan: struktur 6 kriteria standar dikunci."""
+    raise HTTPException(status_code=403, detail=LOCKED_STRUCTURE_MSG)
