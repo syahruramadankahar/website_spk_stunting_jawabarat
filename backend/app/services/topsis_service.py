@@ -1,6 +1,10 @@
+# Mengimpor modul matematika standar Python (khususnya math.sqrt untuk akar kuadrat)
 import math
+# Mengimpor datetime untuk mencatat stempel waktu saat perhitungan TOPSIS selesai dijalankan
 from datetime import datetime
+# Mengimpor tipe data Python agar struktur input dan output fungsi terdefinisi jelas
 from typing import List, Dict, Any, Optional
+# Mengimpor skema output JSON (Pydantic) untuk membungkus hasil peringkat, ringkasan, dan tahapan TOPSIS
 from app.models.schemas import (
     AlternatifBase,
     TopsisRankingItem,
@@ -8,9 +12,11 @@ from app.models.schemas import (
     TopsisStepDetails,
     TopsisCalculationResult
 )
+# Mengimpor fungsi hitung_ahp sebagai cadangan bobot jika bobot dari database belum tersedia
 from app.services.ahp_service import hitung_ahp
 
-# 35 Kabupaten / Kota Jawa Tengah (Data Agregasi Rata-Rata 2021-2024 dari Excel Dosen)
+# Dataset cadangan (fallback) 35 Kabupaten/Kota di Jawa Tengah (agregasi rata-rata 2021-2024)
+# Digunakan apabila parameter alternatives tidak dikirim dari database
 DEFAULT_ALTERNATIF_DATA: List[Dict[str, Any]] = [
     {"kode": "A01", "wilayah": "Kabupaten Banjarnegara", "c1": 21.5000, "c2": 74.9250, "c3": 89.5500, "c4": 94.1775, "c5": 65.2750, "c6": 87.7825},
     {"kode": "A02", "wilayah": "Kabupaten Banyumas", "c1": 19.6750, "c2": 62.1500, "c3": 90.3250, "c4": 90.3675, "c5": 92.7750, "c6": 92.3550},
@@ -49,27 +55,23 @@ DEFAULT_ALTERNATIF_DATA: List[Dict[str, Any]] = [
     {"kode": "A35", "wilayah": "Kota Tegal", "c1": 20.2500, "c2": 60.9250, "c3": 92.4750, "c4": 90.5325, "c5": 96.3500, "c6": 99.7675}
 ]
 
-# Pembersihan key jika ada typo di data mentah
+# Membersihkan key typo ("Kota Pekalongan") pada baris A31 agar struktur dictionary seragam
 for item in DEFAULT_ALTERNATIF_DATA:
     if "Kota Pekalongan" in item:
         del item["Kota Pekalongan"]
 
 
+# Fungsi klasifikasi status titik buta berdasarkan ambang batas (threshold) nilai preferensi Vi (rentang 0..1)
 def tentukan_kategori(vi: float) -> str:
-    """
-    Fungsi penentuan ambang batas (Threshold) 3 Kategori Intervensi:
-    - vi >= 0.667: Kritis (Prioritas Utama)
-    - vi >= 0.333: Sedang (Dipertimbangkan)
-    - lainnya   : Terkendali (Tidak Layak Intervensi Utama)
-    """
-    if vi >= 0.667:
+    if vi >= 0.667:                                    # Sepertiga teratas (0.667 - 1.000) -> Darurat / Kritis
         return "Kritis (Prioritas Utama)"
-    elif vi >= 0.333:
+    elif vi >= 0.333:                                  # Sepertiga tengah (0.333 - 0.666) -> Sedang
         return "Sedang (Dipertimbangkan)"
-    else:
+    else:                                              # Sepertiga bawah (< 0.333) -> Aman / Terkendali
         return "Terkendali (Tidak Layak Intervensi Utama)"
 
 
+# Metadata 6 kriteria bawaan (C1 bertipe benefit, C2-C6 bertipe cost) beserta bobot AHP default
 DEFAULT_KRITERIA_META: List[Dict[str, Any]] = [
     {"kode": "C1", "nama": "Prevalensi Stunting", "satuan": "%", "atribut": "benefit", "bobot_ahp": 0.35506445349030075},
     {"kode": "C2", "nama": "ASI Eksklusif", "satuan": "%", "atribut": "cost", "bobot_ahp": 0.21974355572118523},
@@ -80,18 +82,18 @@ DEFAULT_KRITERIA_META: List[Dict[str, Any]] = [
 ]
 
 
+# Fungsi pembantu untuk mengambil nilai kriteria dari 1 baris data wilayah (mendukung c1-c6 maupun extra_nilai)
 def _extract_criteria_value(row: Dict[str, Any], kode: str) -> float:
-    """Mengambil nilai indikator kriteria (mendukung c1-c6 maupun extra_nilai untuk C7+)."""
-    k_lower = kode.lower()
-    if k_lower in row and row[k_lower] is not None:
+    k_lower = kode.lower()                                     # Ubah kode jadi huruf kecil (misal "C1" -> "c1")
+    if k_lower in row and row[k_lower] is not None:            # Cek langsung di kolom utama c1..c6
         return float(row[k_lower])
-    extra = row.get("extra_nilai")
+    extra = row.get("extra_nilai")                             # Jika tidak ada, cek di kolom JSON extra_nilai (untuk C7+)
     if isinstance(extra, dict):
         if k_lower in extra and extra[k_lower] is not None:
             return float(extra[k_lower])
         if kode.upper() in extra and extra[kode.upper()] is not None:
             return float(extra[kode.upper()])
-    return 0.0
+    return 0.0                                                 # Jika kosong/None, kembalikan 0.0 agar tidak error
 
 
 def hitung_topsis(
@@ -99,37 +101,29 @@ def hitung_topsis(
     weights: Optional[List[float]] = None,
     criteria: Optional[List[Dict[str, Any]]] = None
 ) -> TopsisCalculationResult:
-    """
-    Menghitung TOPSIS secara adaptif (N kriteria) menggunakan Python murni.
-    Logika:
-      1. Matriks Keputusan X: nilai persen diubah ke desimal (dibagi 100).
-      2. Matriks Ternormalisasi R: X dibagi akar jumlah kuadrat per kolom (divisors).
-      3. Matriks Ternormalisasi Terbobot V: R dikalikan bobot AHP.
-      4. Solusi Ideal dinamis berdasarkan atribut tiap kriteria ('benefit' vs 'cost').
-      5. Jarak Euclidean D+ dan D-.
-      6. Nilai Preferensi Vi = D- / (D+ + D-).
-      7. Penentuan Kategori & Perangkingan (Vi terbesar = Ranking 1).
-    """
-    # 1. Tentukan daftar kriteria aktif
+    # --- TAHAP 0: PERSIAPAN KRITERIA, BOBOT AHP, & DATA ALTERNATIF ---
+    # 1. Pakai daftar kriteria dari database jika tersedia; jika kosong, pakai DEFAULT_KRITERIA_META
     active_criteria = criteria if criteria and len(criteria) > 0 else DEFAULT_KRITERIA_META
-    n = len(active_criteria)
+    n = len(active_criteria)                                   # n = jumlah kriteria aktif (default 6)
 
-    # 2. Gunakan bobot sesuai kriteria / AHP
+    # 2. Tentukan vektor bobot kriteria (weights_arr)
     if weights is not None and len(weights) == n:
-        weights_arr = [float(w) for w in weights]
+        weights_arr = [float(w) for w in weights]              # Pakai bobot input langsung jika ukurannya cocok
     else:
         db_weights = [float(c.get("bobot_ahp") or 0.0) for c in active_criteria]
         total_w = sum(db_weights)
         if total_w > 0:
-            # Gunakan bobot dari database (dinormalisasi jika belum tepat 1.0)
+            # Pakai bobot dari database; normalisasi otomatis (w / total_w) jika totalnya melenceng dari 1.0
             weights_arr = [w / total_w if abs(total_w - 1.0) > 1e-3 else w for w in db_weights]
         elif n == 6:
+            # Jika bobot DB masih 0 dan ada 6 kriteria, hitung otomatis dari matriks AHP default
             ahp_res = hitung_ahp()
             weights_arr = [float(w) for w in ahp_res.weights]
         else:
+            # Cadangan terakhir: bagi bobot sama rata (1/n)
             weights_arr = [1.0 / n for _ in range(n)]
 
-    # 3. Gunakan dataset alternatif default jika tidak disediakan
+    # 3. Siapkan daftar wilayah (alternatif); pastikan setiap item berbentuk dictionary Python
     if not alternatives:
         data_list = [dict(d) for d in DEFAULT_ALTERNATIF_DATA]
     else:
@@ -138,73 +132,82 @@ def hitung_topsis(
             for d in alternatives
         ]
 
-    m = len(data_list)
+    m = len(data_list)                                         # m = jumlah wilayah/alternatif (default 35)
     if m == 0:
-        raise ValueError("Data alternatif tidak boleh kosong.")
+        raise ValueError("Data alternatif tidak boleh kosong.") # Tolak jika tidak ada data wilayah
 
-    # Matriks angka (m x n)
+    # --- TAHAP 1: PEMBENTUKAN MATRIKS KEPUTUSAN (X) ---
+    # Susun matriks mentah berukuran m x n (baris = wilayah, kolom = kriteria)
     matrix_raw = [
         [_extract_criteria_value(row, c["kode"]) for c in active_criteria]
         for row in data_list
     ]
 
-    # Sesuai formula notebook: diubah persen menjadi desimal (/ 100)
+    # Konversi nilai persen ke bentuk desimal (/ 100) agar selaras dengan Excel/Notebook penelitian
     X = [[val / 100.0 for val in row] for row in matrix_raw]
 
-    # Pembagi normalisasi (akar jumlah kuadrat per kolom)
+    # --- TAHAP 2: MATRIKS TERNORMALISASI EUCLIDEAN (R) ---
+    # Hitung pembagi tiap kolom j: d_j = sqrt(sum(X_ij^2))
     divisors = []
     for j in range(n):
-        col_sq_sum = sum(X[i][j] ** 2 for i in range(m))
-        d = math.sqrt(col_sq_sum)
-        divisors.append(d if d != 0 else 1.0)
+        col_sq_sum = sum(X[i][j] ** 2 for i in range(m))       # Jumlah kuadrat seluruh nilai di kolom j
+        d = math.sqrt(col_sq_sum)                              # Akar kuadratnya
+        divisors.append(d if d != 0 else 1.0)                  # Pengaman != 0 agar tidak error pembagian nol
 
-    # Matriks Ternormalisasi R (X dibagi divisors)
+    # Bagi setiap elemen X[i][j] dengan pembagi kolomnya -> R_ij = X_ij / d_j
     R = [[X[i][j] / divisors[j] for j in range(n)] for i in range(m)]
 
-    # Matriks Ternormalisasi Terbobot V (R dikalikan bobot AHP)
+    # --- TAHAP 3: MATRIKS TERNORMALISASI TERBOBOT (V / Y) ---
+    # Kalikan setiap elemen R[i][j] dengan bobot AHP kriteria ke-j -> V_ij = R_ij * w_j
     V = [[R[i][j] * weights_arr[j] for j in range(n)] for i in range(m)]
 
-    # Penentuan Solusi Ideal Positif (A+) dan Negatif (A-) sesuai atribut masing-masing kriteria
+    # --- TAHAP 4: SOLUSI IDEAL POSITIF (A+) & NEGATIF (A-) ---
+    # Siapkan wadah daftar solusi ideal sepanjang n kriteria
     A_pos = [0.0] * n
     A_neg = [0.0] * n
 
     for j in range(n):
-        atribut = str(active_criteria[j].get("atribut", "cost")).lower()
-        col_vals = [V[i][j] for i in range(m)]
+        atribut = str(active_criteria[j].get("atribut", "cost")).lower() # Cek atribut kriteria: 'benefit' atau 'cost'
+        col_vals = [V[i][j] for i in range(m)]                           # Ambil seluruh nilai terbobot pada kolom j
         if atribut == "benefit":
-            # Benefit: Titik buta/urgensi tertinggi (Max) = A+, terendah (Min) = A-
+            # Benefit (C1 Stunting): angka makin besar = makin darurat, jadi A+ = max dan A- = min
             A_pos[j] = max(col_vals)
             A_neg[j] = min(col_vals)
         else:
-            # Cost: Titik buta/defisit layanan terendah (Min) = A+, tertinggi (Max) = A-
+            # Cost (C2-C6 Layanan): angka makin kecil = makin defisit/buta, jadi A+ = min dan A- = max
             A_pos[j] = min(col_vals)
             A_neg[j] = max(col_vals)
 
-    # Jarak Euclidean D+ dan D-
+    # --- TAHAP 5: JARAK EUCLIDEAN (D+ DAN D-) ---
+    # D+ = jarak wilayah ke profil paling kritis (A+): sqrt(sum((V_ij - A_pos_j)^2))
     D_pos = [
         math.sqrt(sum((V[i][j] - A_pos[j]) ** 2 for j in range(n)))
         for i in range(m)
     ]
+    # D- = jarak wilayah ke profil paling terkendali (A-): sqrt(sum((V_ij - A_neg_j)^2))
     D_neg = [
         math.sqrt(sum((V[i][j] - A_neg[j]) ** 2 for j in range(n)))
         for i in range(m)
     ]
 
-    # Nilai Preferensi Vi = D- / (D+ + D-)
+    # --- TAHAP 6: NILAI PREFERENSI (Vi) ---
+    # Hitung kedekatan relatif: Vi = D- / (D+ + D-), semakin dekat ke 1 berarti semakin prioritas
     V_score = []
     for i in range(m):
-        denom = D_pos[i] + D_neg[i]
-        V_score.append(D_neg[i] / denom if denom != 0 else 0.0)
+        denom = D_pos[i] + D_neg[i]                            # Penyebut = D+ + D-
+        V_score.append(D_neg[i] / denom if denom != 0 else 0.0) # Pengaman jika denom == 0 (misal hanya 1 data)
 
-    # Bangun list hasil
+    # --- TAHAP 7: PENGGABUNGAN DATA, KLASIFIKASI, & PERANGKINGAN ---
     items: List[Dict[str, Any]] = []
     for i in range(m):
         vi_val = float(V_score[i])
-        kategori_val = tentukan_kategori(vi_val)
+        kategori_val = tentukan_kategori(vi_val)               # Tentukan label Kritis / Sedang / Terkendali
+        # Peta nilai mentah per kode kriteria (misal {"C1": 25.025, ...})
         nilai_map = {
             active_criteria[j]["kode"]: float(matrix_raw[i][j])
             for j in range(n)
         }
+        # Gabungkan identitas wilayah, nilai indikator, koordinat peta, dan hasil skor TOPSIS
         items.append({
             "kode": str(data_list[i].get("kode", f"A{i+1:02d}")),
             "wilayah": str(data_list[i].get("wilayah", f"Wilayah {i+1}")),
@@ -223,19 +226,22 @@ def hitung_topsis(
             "kategori": kategori_val
         })
 
-    # Urutkan berdasarkan Vi terbesar (Ranking 1)
+    # Urutkan semua wilayah dari nilai Vi terbesar ke terkecil (reverse=True)
     items_sorted = sorted(items, key=lambda x: x["vi"], reverse=True)
+    # Berikan nomor peringkat mulai dari 1 (prioritas utama) sampai m
     for idx, it in enumerate(items_sorted):
         it["ranking"] = idx + 1
 
-    # Buat ranking objects
+    # Konversi tiap item dictionary ke objek skema TopsisRankingItem
     rankings = [TopsisRankingItem(**it) for it in items_sorted]
 
-    # Ringkasan Kategori
+    # --- TAHAP 8: RINGKASAN KATEGORI & PEMBUNGKUSAN OUTPUT ---
+    # Hitung total wilayah yang masuk ke masing-masing kategori
     tot_kritis = sum(1 for r in rankings if "Kritis" in r.kategori)
     tot_sedang = sum(1 for r in rankings if "Sedang" in r.kategori)
     tot_terkendali = sum(1 for r in rankings if "Terkendali" in r.kategori)
 
+    # Bungkus angka ringkasan untuk kartu statistik Dashboard
     summary = TopsisSummary(
         total_wilayah=len(rankings),
         total_kritis=tot_kritis,
@@ -243,6 +249,7 @@ def hitung_topsis(
         total_terkendali=tot_terkendali
     )
 
+    # Susun metadata kriteria beserta bobot final yang digunakan dalam perhitungan ini
     criteria_info = [
         {
             "kode": c.get("kode"),
@@ -254,6 +261,7 @@ def hitung_topsis(
         for idx, c in enumerate(active_criteria)
     ]
 
+    # Simpan seluruh matriks perantara (divisors, R, V, A+, A-) agar bisa ditampilkan di halaman Proses TOPSIS
     steps = TopsisStepDetails(
         divisors=[float(x) for x in divisors],
         weights=[float(w) for w in weights_arr],
@@ -264,6 +272,7 @@ def hitung_topsis(
         criteria_info=criteria_info
     )
 
+    # Kembalikan paket hasil lengkap TOPSIS beserta stempel waktu komputasi
     return TopsisCalculationResult(
         rankings=rankings,
         summary=summary,
