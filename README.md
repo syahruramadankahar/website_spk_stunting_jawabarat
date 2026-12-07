@@ -422,4 +422,4 @@ Dikembangkan oleh:
 - **Risna Asri**
 
 **Program Studi Teknik Komputer, Fakultas Teknik, Universitas Negeri Makassar (2026)**  
-Korespondensi & Kontak: [`240210501012@student.unm.ac.id`](mailto:240210501012@student.unm.ac.id)
+Kontak: [`240210501012@student.unm.ac.id`](mailto:240210501012@student.unm.ac.id)
